@@ -44,7 +44,7 @@ function cardIssue(code,p){
   ['request',provider+' couldn’t process this input. Try shorter text or a clearer photo.'],
   ['timeout',provider+' timed out. You can retry from Saved captures.'],
   ['unavailable',provider+' isn’t available right now. Retry later or use the dictionary.'],
-  ['response',provider+' didn’t return a usable card. Try again with a little more context.'],
+  ['response',provider+' returned an incomplete or invalid card. Your capture is saved; tap Retry.'],
  ]);
  return issues.get(code.slice(p.length+1));
 }

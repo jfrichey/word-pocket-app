@@ -354,7 +354,7 @@ async function generate(row,provider){
  const info=AI_PROVIDERS[provider];
  if(navigator.onLine===false){
   const message='Saved offline. Retry when connected.';
-  await recordFailure(row,message);pendingResult(message,row,aiFallback(row));return {ok:false,stop:true};
+  await recordFailure(row,message);pendingResult(message,row,aiFallback(row));return {ok:false,stop:true,message};
  }
  status('capture-status','Making card…');
  try{
@@ -363,13 +363,15 @@ async function generate(row,provider){
   if(!ready.length){
    const question=typeof reply?.message==='string'&&reply.message.length<=300?reply.message.trim():'';
    const message=question||'No card returned. Add a little context and retry.';
-   await recordFailure(row,message);pendingResult(message,row,aiFallback(row));return {ok:false,stop:false};
+   await recordFailure(row,message);pendingResult(message,row,aiFallback(row));return {ok:false,stop:false,message};
   }
   const saved=await saveSelection(row,ready,provider);
-  return {ok:!!saved,stop:!saved};
+  return {ok:!!saved,stop:!saved,...(!saved&&{message:'The deck couldn’t be updated. The original is saved for later.'})};
  }catch(e){
   const message=e?.name==='WordPocketApiError'?e.message:info.name+' couldn’t make a card right now.';
-  await recordFailure(row,message);pendingResult(message,row,aiFallback(row));return {ok:false,stop:true};
+  await recordFailure(row,message);pendingResult(message,row,aiFallback(row));
+  const unusable=e?.code===provider+'_response';
+  return {ok:false,stop:!unusable,unusable,message};
  }
 }
 async function processWaiting(){
@@ -378,7 +380,7 @@ async function processWaiting(){
  if(!provider){openSetup();return;}
  if(navigator.onLine===false){status('queue-status','Offline. Captures are saved.');return;}
  working=processing=true;batchStop=false;updateAdd();renderDialog();
- let completed=0,attempted=0,total=0;
+ let completed=0,attempted=0,total=0,unusableRun=0,needsRetry=0,needsContext=0,stopReason='';
  status('queue-status','Checking…');
  try{
   const account=await api('setup',{provider});
@@ -394,9 +396,14 @@ async function processWaiting(){
    status('queue-status',`${attempted+1} / ${total}…`);
    const outcome=await generate(latest,provider);attempted++;
    if(outcome.ok)completed++;
-   if(outcome.stop)break;
+   if(outcome.unusable){needsRetry++;unusableRun++;}else unusableRun=0;
+   if(!outcome.ok&&!outcome.stop&&!outcome.unusable)needsContext++;
+   if(outcome.stop){stopReason=outcome.message;break;}
+   if(unusableRun===3){stopReason='Three unusable replies in a row. Try again later.';break;}
   }
-  status('queue-status',`${completed} added · ${waiting().length} waiting`+(batchStop?' · stopped':''));
+  if(!stopReason&&!batchStop&&total>remaining&&attempted===remaining)stopReason='Monthly AI limit reached.';
+  const details=[batchStop?'stopped':'',stopReason?`Paused: ${stopReason}`:'',needsRetry?`${needsRetry} need retry`:'',needsContext?`${needsContext} need context`:''].filter(Boolean);
+  status('queue-status',`${completed} added · ${waiting().length} waiting`+(details.length?' · '+details.join(' · '):''));
  }catch(e){status('queue-status',e.message||'Couldn’t make cards. Captures are saved.');}
  finally{working=processing=false;updateAdd();renderDialog();}
 }
