@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f7f5ef">
+<meta name="description" content="A pocket deck for the Mandarin you meet in real life.">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<link rel="stylesheet" href="./style.css">
+<title>Word Pocket · 词袋</title>
+</head>
+<body>
+<header class="mast">
+  <div class="brand"><strong lang="zh-Hans">词袋</strong></div>
+  <button type="button" id="install" class="subtle" hidden>Install</button>
+  <button type="button" id="sync-open" class="subtle" hidden>Sync</button>
+  <button type="button" id="deck-open" class="outline">Deck <span id="deck-count" class="count">0</span></button>
+</header>
+<main>
+  <nav class="modes" aria-label="App mode">
+    <button type="button" data-mode="capture" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> Capture</button>
+    <button type="button" data-mode="study" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="16" rx="2"/><path d="M9 9h6m-6 4h4"/></svg> Study</button>
+  </nav>
+  <section id="capture-mode">
+    <form class="surface quick-capture" id="capture-form">
+      <label class="visually-hidden" for="capture-text">Capture</label>
+      <textarea id="capture-text" rows="3" maxlength="1200" placeholder="Chinese, English, or pinyin"></textarea>
+      <div id="photo-strip" class="photo-strip" hidden>
+        <img id="photo-preview" alt="Selected capture photo">
+        <div><button type="button" id="photo-save-copy" class="subtle">Save photo copy</button><button type="button" id="photo-clear" class="subtle">Remove photo</button></div>
+      </div>
+      <div class="quick-actions">
+        <details id="photo-menu" class="photo-menu">
+          <summary class="outline"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h4l2-2h4l2 2h4v12H4z"/><circle cx="12" cy="13" r="3"/></svg> Photo</summary>
+          <div class="photo-options">
+            <label class="outline file-button" for="camera-input">Take photo</label>
+            <input id="camera-input" class="visually-hidden" type="file" accept="image/*" capture="environment">
+            <label class="outline file-button" for="photo-input">Choose photo</label>
+            <input id="photo-input" class="visually-hidden" type="file" accept="image/*">
+          </div>
+        </details>
+        <button type="submit" class="primary" id="draft-button">Add</button>
+      </div>
+      <p id="capture-disclosure" class="visually-hidden" hidden></p>
+      <p id="capture-status" class="status" role="status"></p>
+      <div id="capture-result" class="actions tight" hidden></div>
+    </form>
+    <div class="below capture-links"><button type="button" id="open-inbox" class="subtle">Waiting <span id="inbox-count" class="count">0</span></button><button type="button" id="capture-settings" class="subtle">Settings</button></div>
+    <section id="draft-panel" class="surface secondary" hidden>
+      <div class="section-head"><div><h2 id="draft-heading">Card draft</h2></div><button type="button" id="draft-close" aria-label="Close card draft" class="subtle">Close</button></div>
+      <p id="draft-note" class="status" role="status"></p>
+      <img id="draft-photo" alt="Photo kept with the original capture" hidden>
+      <form id="draft-form">
+        <div class="grid">
+          <label class="field-label">Card type<select id="f-kind"><option value="word">Word or phrase</option><option value="grammar">Grammar pattern</option></select></label>
+          <label class="field-label">Category<select id="f-category"><option value="everyday">Everyday</option><option value="grammar">Grammar</option><option value="vocab">Vocab</option></select></label>
+          <label class="field-label">Chinese characters<input id="f-hanzi" lang="zh-Hans" maxlength="120" placeholder="e.g. 一边…一边…"></label>
+          <label class="field-label">Pinyin<input id="f-pinyin" maxlength="180" placeholder="e.g. yìbiān…yìbiān…"></label>
+          <label class="field-label">English meaning<input id="f-english" maxlength="300" placeholder="e.g. do two things at once"></label>
+        </div>
+        <label class="field-label">Example sentence<input id="f-example" lang="zh-Hans" maxlength="500" placeholder="Put **double asterisks** around the target"></label>
+        <label class="field-label">Example pinyin<input id="f-examplePinyin" maxlength="3500"></label>
+        <label class="field-label">Example translation<input id="f-exampleEnglish" maxlength="500" placeholder="e.g. I listen to music while I cook."></label>
+        <label class="field-label">Usage note <span class="optional">optional</span><textarea id="f-note" rows="3" maxlength="1200" placeholder="What would help you remember it?"></textarea></label>
+        <div class="actions"><button class="primary" type="submit" id="draft-save">Save card</button><button class="outline" type="button" id="draft-skip" hidden>Skip draft</button></div>
+        <p class="status" id="draft-status" role="status"></p>
+      </form>
+    </section>
+  </section>
+  <section id="study-mode" hidden>
+    <label class="visually-hidden" for="study-category">Study category</label><select id="study-category" aria-label="Study category"><option value="all">All</option><option value="everyday">Everyday</option><option value="grammar">Grammar</option><option value="vocab">Vocab</option></select>
+    <div id="study-content"></div>
+    <div id="study-message" class="status" role="status"></div>
+    <div id="study-actions" class="below">
+      <button class="subtle" type="button" id="shuffle">Shuffle</button><span id="study-count"></span>
+    </div>
+  </section>
+
+</main>
+<dialog id="deck-dialog"><div class="dialog-inner">
+  <div class="section-head"><div><h2 id="dialog-title">My deck</h2></div><button type="button" class="outline" id="dialog-close">Done</button></div>
+  <label id="search-label" class="field-label">Search cards<input type="search" id="deck-search" placeholder="Chinese, pinyin, or English"></label>
+  <div id="queue-actions" hidden><div class="actions tight"><button type="button" id="process-waiting" class="primary">Make cards</button><button type="button" id="stop-processing" class="outline" hidden>Stop</button><label class="check-line"><input type="checkbox" id="show-processed">Added too</label></div><p id="queue-status" class="status" role="status"></p></div>
+  <ul class="deck-list" id="deck-list"></ul>
+  <div id="backup-actions" class="actions tight"><button type="button" class="outline" id="export">Back up everything</button><label class="outline file-button" for="restore-input">Import backup</label><input id="restore-input" class="visually-hidden" type="file" accept=".json,application/json"></div>
+  <div id="deck-settings" class="below"><button type="button" class="subtle" id="setup-open">Settings</button><button type="button" class="subtle" id="all-captures">Captures</button><a href="./lexicon-license.html">Credits</a></div><p id="dialog-status" class="status" role="status"></p>
+</div></dialog>
+<dialog id="sync-dialog"><div class="dialog-inner">
+  <div class="section-head"><h2>Sync</h2><button type="button" id="sync-close" class="outline">Done</button></div>
+  <p id="sync-status" class="status" role="status">Connect this device with your private link.</p>
+  <div class="actions"><button type="button" id="sync-now" class="primary">Sync now</button><button type="button" id="sync-pair" class="outline">Connect another device</button></div>
+  <p id="sync-link-wrap" hidden><a id="sync-link" referrerpolicy="no-referrer">Private device link</a></p>
+  <button type="button" id="sync-disconnect" class="subtle">Disconnect this device</button>
+</div></dialog>
+<dialog id="setup-dialog"><div class="dialog-inner">
+  <div class="section-head"><div><h2>Settings</h2></div><button type="button" class="outline" id="setup-close">Done</button></div>
+  <div class="actions tight"><button type="button" id="use-dictionary" class="outline">Use dictionary</button><span id="current-add-mode" class="status"></span></div>
+  <label class="field-label">AI provider<select id="setup-provider"><option value="openrouter">OpenRouter · Qwen3.8 Flash</option><option value="deepseek">DeepSeek</option><option value="qwen">Qwen (Alibaba Cloud)</option></select></label>
+  <p id="provider-disclosure" class="status"></p>
+  <p id="setup-summary" class="status" role="status"></p>
+  <p id="deepseek-key-info" class="status" hidden><a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener noreferrer">Get a DeepSeek API key</a></p>
+  <p id="openrouter-key-info" class="status" hidden><a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">Create an OpenRouter key</a> · $10 maximum key limit; monthly or no reset.</p>
+  <form id="setup-form" hidden method="post" autocomplete="off">
+    <label class="field-label" id="workspace-field" hidden>Model Studio workspace ID<input id="workspace-id" type="text" maxlength="100" placeholder="llm-… or ws-…" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+    <label class="field-label" id="provider-key-field"><span id="provider-key-label">DeepSeek API key</span><input id="api-key" type="password" maxlength="512" placeholder="sk-…" required autocomplete="new-password" autocapitalize="none" spellcheck="false"></label>
+    <label class="check-line"><input type="checkbox" id="setup-consent" required><span id="credential-consent-text">Save this API key for Word Pocket.</span></label>
+    <button type="submit" class="primary" id="setup-submit">Save key</button>
+  </form>
+  <section id="provider-actions" hidden>
+    <label class="check-line" id="mode-agreement"><input type="checkbox" id="mode-consent"><span id="mode-consent-text"></span></label>
+    <div class="actions"><button type="button" class="primary" id="use-provider">Use DeepSeek on Add</button><button type="button" class="outline" id="check-balance" hidden>Check API balance</button><button type="button" class="outline" id="setup-disconnect">Remove key</button></div>
+  </section>
+  <p id="setup-status" class="status" role="status"></p>
+</div></dialog>
+<dialog id="feedback-dialog"><div class="dialog-inner">
+  <div class="section-head"><h2 id="feedback-title">Card note</h2><button type="button" id="feedback-close" class="outline">Cancel</button></div>
+  <form id="feedback-form">
+    <label class="visually-hidden" for="feedback-note">What needs fixing?</label>
+    <textarea id="feedback-note" maxlength="1200" rows="4" placeholder="What needs fixing?" required></textarea>
+    <button id="feedback-save" class="primary" type="submit">Save note</button>
+    <p id="feedback-status" class="status" role="status"></p>
+  </form>
+</div></dialog>
+<script type="module" src="./app.mjs"></script>
+</body>
+</html>
