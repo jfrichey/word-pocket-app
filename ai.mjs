@@ -6,7 +6,7 @@ export const cardKey=c=>FORM_KEYS.filter(k=>!['examplePinyin','category'].includ
 const API_KEY_HINT='Paste a regular pay-as-you-go Model Studio API key in the API Key field. It starts with sk-. Don’t use a Coding Plan key.';
 const WORKSPACE_HINT='Paste the workspace ID from Model Studio’s Hong Kong region, not the workspace name or URL. It starts with llm- or ws-.';
 export const AI_PROVIDERS=Object.freeze({
- openrouter:Object.freeze({name:'OpenRouter',recipient:'OpenRouter and its Qwen model provider',region:null}),
+ openrouter:Object.freeze({name:'OpenRouter',recipient:'OpenRouter and its DeepSeek model provider',region:null}),
  deepseek:Object.freeze({name:'DeepSeek',recipient:'DeepSeek',region:null}),
  qwen:Object.freeze({name:'Qwen',recipient:'Alibaba Cloud Model Studio (Hong Kong)',region:'Hong Kong (China)'})
 });
@@ -40,6 +40,7 @@ function cardIssue(code,p){
   ['budget','Set this OpenRouter key’s credit limit to $10 or less, with a monthly reset or no reset, then retry.'],
   ['connection',p!=='qwen'?provider+' rejected the key or account. Check the key in AI settings.':'Qwen rejected the connection. Check the API key and Hong Kong workspace in AI settings.'],
   ['quota',provider+' is rate-limiting requests or the account is out of quota. Check the provider account or try again later.'],
+  ['capacity','The AI model’s hosting service is busy. Your capture is saved; try again later.'],
   ['model',provider+' rejected the model. Try the dictionary for now.'],
   ['request',provider+' couldn’t process this input. Try shorter text or a clearer photo.'],
   ['timeout',provider+' timed out. You can retry from Saved captures.'],
