@@ -540,15 +540,16 @@ async function rateCard(cardId,turn,correct){
  if(ratingBusy||working||applyingSync||!revealed||studyTurn!==turn||current?.id!==cardId)return;
  ratingBusy=true;renderStudy();status('study-message');
  const review=cleanReview({id:newId(),cardId,time:Date.now(),correct});
+ let advanced=false;
  try{
   await reviewsStore('readwrite',s=>s.add(review));
   // The result is already durable. A later read failure must not invite a
   // second rating for this same answer.
   reviews.push(review);scores=reviewScores(reviews);
   await loadReviews().catch(()=>{});
-  if(studyTurn===turn&&current?.id===cardId){nextCard();$('study-content').querySelector('.study-card')?.focus({preventScroll:true});}
+  if(studyTurn===turn&&current?.id===cardId){nextCard();advanced=true;}
  }catch{status('study-message','Couldn’t save your result. Try again.');}
- finally{ratingBusy=false;renderStudy();}
+ finally{ratingBusy=false;renderStudy();if(advanced)$('study-content').querySelector('.study-card')?.focus({preventScroll:true});}
 }
 function renderStudy(){
  const area=$('study-content');area.replaceChildren();
