@@ -1,6 +1,7 @@
 import {cleanCard, FORM_KEYS, newId, segments, categoryFor, CATEGORY_LABELS} from './cards.mjs';
 import {cleanFeedback} from './feedback.mjs';
 import {sentencePinyin} from './pronunciation.mjs';
+import {cleanReview,mergeReviewBackup} from './reviews.mjs';
 
 export const MAX_BACKUP_BYTES = 128 * 1024 * 1024;
 const MAX_RECORDS = 20000;
@@ -42,17 +43,21 @@ function validateCapture(value) {
  return c;
 }
 function fullBackup(value) {
- if(![2,3,4].includes(value.version))throw new Error('This backup version is not supported. Nothing was imported.');
+ if(![2,3,4,5].includes(value.version))throw new Error('This backup version is not supported. Nothing was imported.');
  if(!Array.isArray(value.cards)||!Array.isArray(value.captures)||
     value.cards.length>MAX_RECORDS||value.captures.length>MAX_RECORDS)throw problem();
  const notes=value.feedback??[];
  if(!Array.isArray(notes)||notes.length>MAX_RECORDS)throw problem();
  const feedback=notes.map(value=>cleanFeedback({...value,card:validateCard(value.card)}));
- return {cards:value.cards.map(validateCard),captures:value.captures.map(validateCapture),feedback,legacy:false,rejected:0};
+ const history=value.reviews??[];
+ if(!Array.isArray(history)||history.length>100000)throw problem();
+ const reviews=history.map(cleanReview);
+ if(new Set(reviews.map(x=>x.id)).size!==reviews.length)throw problem();
+ return {cards:value.cards.map(validateCard),captures:value.captures.map(validateCapture),feedback,reviews,legacy:false,rejected:0};
 }
-export function createBackup(cards,captures,now=new Date(),feedback=[]) {
- const checked=fullBackup({version:4,cards,captures,feedback});
- return {format:'word-pocket-backup',version:4,exportedAt:now.toISOString(),cards:checked.cards,captures:checked.captures,feedback:checked.feedback};
+export function createBackup(cards,captures,now=new Date(),feedback=[],reviews=[]) {
+ const checked=fullBackup({version:5,cards,captures,feedback,reviews});
+ return {format:'word-pocket-backup',version:5,exportedAt:now.toISOString(),cards:checked.cards,captures:checked.captures,feedback:checked.feedback,reviews:checked.reviews};
 }
 export function parseBackup(text) {
  if(typeof text!=='string'||new TextEncoder().encode(text).byteLength>MAX_BACKUP_BYTES)
@@ -66,9 +71,9 @@ export function parseBackup(text) {
  const source=Array.isArray(parsed)?parsed:parsed?.cards;
  if(!Array.isArray(source)||source.length>MAX_RECORDS)throw problem();
  const cards=source.map(c=>cleanCard(c,{preserveId:true})).filter(c=>c&&canStudy(c));
- return {cards,captures:[],feedback:[],legacy:true,rejected:source.length-cards.length};
+ return {cards,captures:[],feedback:[],reviews:[],legacy:true,rejected:source.length-cards.length};
 }
-export function mergeBackup(cards,captures,incoming,feedback=[]) {
+export function mergeBackup(cards,captures,incoming,feedback=[],reviews=[]) {
  // A capture can be saved before a full localStorage write fails. Give a
  // conflicting imported card a stable ID so retrying reconnects that capture.
  // This hash is an identifier, not a security or content-integrity check;
@@ -99,5 +104,6 @@ export function mergeBackup(cards,captures,incoming,feedback=[]) {
  // Imported notes must be acknowledged by this app's server, even if they were
  // previously synced from another origin. The server makes retries idempotent.
  for(const note of notes.fresh)delete note.syncedAt;
- return {cards:deck.all,captures:inbox.all,newCards:deck.fresh,newCaptures:inbox.fresh,feedback:notes.all,newFeedback:notes.fresh};
+ const history=mergeReviewBackup(reviews,incoming.reviews||[],deck.remapped);
+ return {cards:deck.all,captures:inbox.all,newCards:deck.fresh,newCaptures:inbox.fresh,feedback:notes.all,newFeedback:notes.fresh,reviews:history.all,newReviews:history.fresh};
 }

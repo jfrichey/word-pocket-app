@@ -1,4 +1,5 @@
 import {sentencePinyin} from './pronunciation.mjs';
+import {weightedRound} from './reviews.mjs';
 export const CATEGORY_LABELS=Object.freeze({everyday:'Everyday',grammar:'Grammar',vocab:'Vocab'});
 const everyday=new Set(['岁岁平安','我在想…','没门儿','做梦吧','想得美','真的假的','原来','来得及','赶得上','顺便','特意','打扰','差点儿','准备好出发了','准备好出发','准备好了','对了','没关系','不好意思','没事','算了','随便','好吧','哪有','得了吧','别提了']);
 export function categoryFor(card){
@@ -70,10 +71,8 @@ export function readGenerated(text){
  return cards;
 }
 export const facets = c => Object.entries({ 'Chinese characters':c.hanzi,'Pinyin':c.pinyin,'English meaning':c.english,'Example sentence': c.example && segments(c.example).some(x=>x.bold) ? c.example : '' }).filter(([,v])=>v);
-export function makeRound(cards,lastId,random=Math.random){
+export function makeRound(cards,lastId,random=Math.random,scores=new Map()){
  const deck=cards.filter(c=>facets(c).length).map(c=>c.id);
- for(let i=deck.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[deck[i],deck[j]]=[deck[j],deck[i]];}
- if(deck.length>1&&deck[0]===lastId)[deck[0],deck[1]]=[deck[1],deck[0]];
- return deck;
+ return weightedRound(deck,lastId,scores,random);
 }
 export function chooseFacet(card,r=Math.random){const list=facets(card);return list[Math.floor(r()*list.length)]||null;}

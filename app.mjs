@@ -7,6 +7,9 @@ import {cleanFeedback,sendFeedback} from './feedback.mjs';
 import {API_BASE,remoteEnabled,getSession,saveSession,syncRequest,deviceToken} from './transport.mjs';
 import {createSyncEngine} from './sync.mjs';
 import {canonical,localDocument,mergeDocuments} from './sync-core.mjs';
+import {noteWithPinyin} from './pronunciation.mjs';
+import {cleanReview,sameReview,reviewScores} from './reviews.mjs';
+import {createReviewSync} from './review-sync.mjs';
 const $=id=>document.getElementById(id);
 const DECK_KEY='word-pocket.deck.v1';
 const CATEGORY_KEY='word-pocket.study-category.v1';
@@ -20,12 +23,13 @@ let addProvider=readAddProvider(), settingsProvider=addProvider||'openrouter';
 let cards=[], queued=[], queueId=null, activePhoto='', pendingContext='', photoVersion=0, editId=null, drafts=[], draftTotal=0, draftSource=null;
 let round=[], position=0, lastId=null, current=null, revealed=false, view='capture', dialogMode='deck', installPrompt=null;
 let processing=false, batchStop=false, feedbackCard=null, feedbackBusy=false, syncingFeedback=false;
-let syncEngine,syncTimer,applyingSync=false;
+let syncEngine,reviewSync,syncTimer,syncRunning,applyingSync=false;
+let reviews=[],scores=new Map(),ratingBusy=false,studyTurn=0;
 let dbPromise, draftCapture, setupChecking=false, connection=null, setupBusy=false, balanceBusy=false, setupVersion=0, working=false, photoLoading=false;
 function getDB(){
  if(!dbPromise) dbPromise=new Promise((resolve,reject)=>{
-  const q=indexedDB.open('word-pocket.captures.v1',3);
-  q.onupgradeneeded=()=>{for(const name of ['inbox','feedback','sync_state'])if(!q.result.objectStoreNames.contains(name))q.result.createObjectStore(name,{keyPath:'id'});};
+  const q=indexedDB.open('word-pocket.captures.v1',4);
+  q.onupgradeneeded=()=>{for(const name of ['inbox','feedback','sync_state','reviews'])if(!q.result.objectStoreNames.contains(name))q.result.createObjectStore(name,{keyPath:'id'});};
   q.onsuccess=()=>{q.result.onversionchange=()=>{q.result.close();dbPromise=null;};resolve(q.result);};
   q.onblocked=()=>{status('capture-status','Close other Word Pocket tabs, then reopen this one.');};
   q.onerror=()=>reject(q.error);
@@ -42,6 +46,28 @@ async function records(name,mode,apply){
 }
 const inbox=(mode,apply)=>records('inbox',mode,apply);
 const feedbackStore=(mode,apply)=>records('feedback',mode,apply);
+const reviewsStore=(mode,apply)=>records('reviews',mode,apply);
+async function loadReviews(){
+ const rows=await reviewsStore('readonly',s=>s.getAll());
+ reviews=rows.map(cleanReview);scores=reviewScores(reviews);
+}
+async function acceptReviews(incoming,{uploaded=false}={}){
+ if(!incoming.length)return;
+ const db=await getDB();
+ await new Promise((resolve,reject)=>{
+  const tx=db.transaction('reviews','readwrite'),store=tx.objectStore('reviews'),q=store.getAll();let error;
+  q.onsuccess=()=>{
+   const existing=new Map(q.result.map(x=>[x.id,x]));
+   for(const item of incoming){
+    const row=cleanReview(item),prior=existing.get(row.id);
+    if(prior&&!sameReview(prior,row)){error=new Error('A study result conflicts with this device. Both copies are kept.');tx.abort();return;}
+    if(!uploaded||prior)store.put({...row,synced:true});
+   }
+  };
+  tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(error||tx.error||new Error('Couldn’t save study results. Your local history is kept.'));
+ });
+ await loadReviews();
+}
 const waiting=()=>queued.filter(x=>x.status!=='made');
 async function loadInbox(){
  try{queued=(await inbox('readonly',s=>s.getAll())).sort((a,b)=>b.time-a.time);updateCounts();if($('deck-dialog').open&&dialogMode==='inbox')renderDialog();}catch{}
@@ -496,9 +522,10 @@ async function commitDraft(e){
 }
 function facetsForSave(c){return c.hanzi||c.pinyin||c.english||segments(c.example).some(x=>x.bold);}
 function resetRound(){
- round=makeRound(inCategory(cards,studyCategory),lastId);position=0;drawCurrent();
+ round=makeRound(inCategory(cards,studyCategory),lastId,Math.random,scores);position=0;drawCurrent();
 }
 function drawCurrent(){
+ studyTurn++;
  const card=cards.find(c=>c.id===round[position]);
  current=card?{...card,facet:chooseFacet(card)}:null;
  revealed=false;renderStudy();
@@ -508,6 +535,20 @@ function nextCard(){
  position++;
  if(position>=round.length){resetRound();return;}
  drawCurrent();
+}
+async function rateCard(cardId,turn,correct){
+ if(ratingBusy||working||applyingSync||!revealed||studyTurn!==turn||current?.id!==cardId)return;
+ ratingBusy=true;renderStudy();status('study-message');
+ const review=cleanReview({id:newId(),cardId,time:Date.now(),correct});
+ try{
+  await reviewsStore('readwrite',s=>s.add(review));
+  // The result is already durable. A later read failure must not invite a
+  // second rating for this same answer.
+  reviews.push(review);scores=reviewScores(reviews);
+  await loadReviews().catch(()=>{});
+  if(studyTurn===turn&&current?.id===cardId){nextCard();$('study-content').querySelector('.study-card')?.focus({preventScroll:true});}
+ }catch{status('study-message','Couldn’t save your result. Try again.');}
+ finally{ratingBusy=false;renderStudy();}
 }
 function renderStudy(){
  const area=$('study-content');area.replaceChildren();
@@ -536,14 +577,22 @@ function renderStudy(){
    if(current.exampleEnglish)field.append(elem('p',current.exampleEnglish));
    box.append(field);
   }
-  if(current.note)box.append(elem('p',current.note,'answer-note'));
+  if(current.note)box.append(elem('p',noteWithPinyin(current.note),'answer-note'));
   area.append(box);
+  const grades=elem('div','','study-grades'),cardId=current.id,turn=studyTurn;
+  for(const [label,correct,title]of [['👍',true,'Got it right'],['👎',false,'Got it wrong']]){
+   const b=action(label,'outline',()=>rateCard(cardId,turn,correct));
+   b.setAttribute('aria-label',title);b.title=title;b.disabled=ratingBusy;grades.append(b);
+  }
+  area.append(grades);
  }
  const controls=elem('div','','study-controls');
  const report=action('?','outline report-card',()=>openFeedback(current));
  report.setAttribute('aria-label','Leave a note about this card');
  controls.append(action('Remove','subtle',()=>removeCard(current.id)),report);
  if(revealed)controls.append(action('Next','primary',()=>{nextCard();area.querySelector('.study-card')?.focus({preventScroll:true});}));
+ for(const b of controls.children)b.disabled=ratingBusy;
+ $('study-category').disabled=ratingBusy;
  area.append(controls);
 }
 function removeCard(id){
@@ -649,12 +698,13 @@ function savedDeck(){
  return raw===null?cards:JSON.parse(raw);
 }
 async function backup(){
- if(working){status('dialog-status','Wait for the current capture to finish, then back up.');return;}
+ if(working||ratingBusy){status('dialog-status','Wait for the current save to finish, then back up.');return;}
  $('export').disabled=true;
  try{
   const captures=await inbox('readonly',s=>s.getAll());
   const feedback=await feedbackStore('readonly',s=>s.getAll());
-  const data=createBackup(savedDeck(),captures,new Date(),feedback), s=JSON.stringify(data);
+  const history=await reviewsStore('readonly',s=>s.getAll());
+  const data=createBackup(savedDeck(),captures,new Date(),feedback,history), s=JSON.stringify(data);
   const blob=new Blob([s],{type:'application/json'});
   if(blob.size>MAX_BACKUP_BYTES)throw new Error('This collection exceeds the 128 MB backup limit. Keep this browser and ask for help exporting it.');
   const url=URL.createObjectURL(blob);
@@ -664,7 +714,7 @@ async function backup(){
  finally{$('export').disabled=false;}
 }
 async function restore(file){
- if(working){status('dialog-status','Wait for the current capture to finish, then import.');return;}
+ if(working||ratingBusy){status('dialog-status','Wait for the current save to finish, then import.');return;}
  working=true;updateAdd();$('export').disabled=true;
  let importedCaptures=0;
  try{
@@ -672,14 +722,16 @@ async function restore(file){
   const incoming=parseBackup(await file.text());
   const existingCaptures=await inbox('readonly',s=>s.getAll());
   const existingFeedback=await feedbackStore('readonly',s=>s.getAll());
-  const merged=mergeBackup(savedDeck(),existingCaptures,incoming,existingFeedback);
+  const existingReviews=await reviewsStore('readonly',s=>s.getAll());
+  const merged=mergeBackup(savedDeck(),existingCaptures,incoming,existingFeedback,existingReviews);
   // All incoming captures commit in one transaction. Import is additive;
   // a subsequent localStorage failure keeps them safe and can be retried.
   if(merged.newCaptures.length)await inbox('readwrite',s=>{for(const row of merged.newCaptures)s.add(row);});
   importedCaptures=merged.newCaptures.length;
   if(merged.newFeedback.length)await feedbackStore('readwrite',s=>{for(const note of merged.newFeedback)s.add(note);});
+  if(merged.newReviews.length)await reviewsStore('readwrite',s=>{for(const review of merged.newReviews)s.add(review);});
   if(!saveDeck(merged.cards))throw new Error('Couldn’t save the imported cards. Existing cards are intact. Free space and import this file again.');
-  await loadInbox();
+  await loadInbox();await loadReviews();
   current=null;if(view==='study')resetRound();renderDialog();
   status('dialog-status','Imported '+merged.newCards.length+' cards and '+importedCaptures+' captures ('+merged.newCaptures.filter(c=>c.image).length+' photos). Existing data was kept; identical entries were skipped.'+(incoming.legacy?' This older backup contains cards only.':'')+(incoming.rejected?' Unusable cards skipped: '+incoming.rejected+'.':''));
  }catch(e){await loadInbox();status('dialog-status',(importedCaptures?importedCaptures+' captures were saved. ':'')+(e.message||'Couldn’t import this backup.'));}
@@ -695,7 +747,7 @@ async function readLocalCollection(){
 }
 const ordered=items=>[...items].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
 async function applySyncedCollection({source,target,prepare,hydrate}){
- if(working||applyingSync)throw new Error('Waiting for this capture to finish.');
+ if(working||applyingSync||ratingBusy)throw new Error('Waiting for this save to finish.');
  applyingSync=true;working=true;updateAdd();
  const guarded=['capture-mode','study-mode','deck-dialog','feedback-dialog'];for(const id of guarded)$(id).inert=true;
  try{
@@ -737,11 +789,19 @@ function renderSyncButtons(){
 }
 async function runSync(){
  if(!remoteEnabled||!getSession()?.token||!syncEngine)return;
- if(working){scheduleSync();return;}
+ if(syncRunning)return syncRunning;
+ if(working||ratingBusy){scheduleSync();return;}
  if(navigator.onLine===false){status('sync-status','Offline · changes stay on this device');return;}
- const run=()=>syncEngine.run();
- try{await (navigator.locks?.request?navigator.locks.request('word-pocket-sync',run):run());await syncFeedback();}
- catch(e){status('sync-status',e.message||'Sync couldn’t finish. Your local copy is kept.');}
+ const run=async()=>{
+  const collection=await syncEngine.run(),history=await reviewSync.run();
+  if(collection.synced&&history.synced)status('sync-status','Synced');
+  else{status('sync-status','Changes saved · syncing remaining updates');scheduleSync();}
+ };
+ syncRunning=(async()=>{
+  try{await (navigator.locks?.request?navigator.locks.request('word-pocket-sync',run):run());await syncFeedback();}
+  catch(e){status('sync-status',e.message||'Sync couldn’t finish. Your local copy is kept.');}
+ })().finally(()=>{syncRunning=null;});
+ return syncRunning;
 }
 async function initializeSync(){
  if(!remoteEnabled)return;
@@ -749,7 +809,11 @@ async function initializeSync(){
  syncEngine=createSyncEngine({request:syncRequest,readLocal:readLocalCollection,applyLocal:applySyncedCollection,
   readState:async()=>{const rows=await records('sync_state','readonly',s=>s.getAll());return rows.find(x=>x.id===API_BASE)?.value;},
   writeState:value=>records('sync_state','readwrite',s=>s.put({id:API_BASE,value})),
-  onStatus:message=>status('sync-status',message),online:()=>navigator.onLine!==false});
+  onStatus:message=>status('sync-status',message==='Synced'?'Syncing study results…':message),online:()=>navigator.onLine!==false});
+ reviewSync=createReviewSync({request:syncRequest,readLocal:()=>reviewsStore('readonly',s=>s.getAll()),
+  markUploaded:rows=>acceptReviews(rows,{uploaded:true}),applyRemote:acceptReviews,
+  readCursor:async()=>{const rows=await records('sync_state','readonly',s=>s.getAll());return rows.find(x=>x.id===API_BASE+'/reviews')?.value||0;},
+  writeCursor:value=>records('sync_state','readwrite',s=>s.put({id:API_BASE+'/reviews',value}))});
  $('sync-open').addEventListener('click',()=>{renderSyncButtons();$('sync-dialog').showModal();runSync();});
  $('sync-close').addEventListener('click',()=>$('sync-dialog').close());
  $('sync-now').addEventListener('click',runSync);
@@ -872,5 +936,5 @@ try{
  cards=delivery.cards.map(c=>cleanCard(c,{preserveId:true})).filter(Boolean);updateCounts();
  if(delivery.added)status('capture-status','Added '+delivery.added+' approved cards to My deck.');
 }catch{status('capture-status','Couldn’t add the approved cards. Your saved deck was kept; try opening the app again when storage is available.');}
-loadInbox().then(()=>{updateAdd();initializeSync().catch(()=>status('sync-status','Couldn’t open sync storage. Your local data is kept.'));});renderAddMode();
+Promise.all([loadInbox(),loadReviews().catch(()=>status('study-message','Couldn’t load study results. Your saved history is kept.'))]).then(()=>{updateAdd();initializeSync().catch(()=>status('sync-status','Couldn’t open sync storage. Your local data is kept.'));});renderAddMode();
 syncFeedback();
