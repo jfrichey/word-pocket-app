@@ -1,14 +1,16 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#f7f5ef">
+<meta name="theme-color" content="#17131c">
+<script src="./theme.js"></script>
 <meta name="description" content="A pocket deck for the Mandarin you meet in real life.">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./theme.css">
 <title>Word Pocket · 词袋</title>
 </head>
 <body>
@@ -16,6 +18,10 @@
   <div class="brand"><strong lang="zh-Hans">词袋</strong></div>
   <button type="button" id="install" class="subtle" hidden>Install</button>
   <button type="button" id="sync-open" class="subtle" hidden>Sync</button>
+  <button type="button" id="theme-toggle" class="outline theme-toggle" aria-label="Switch to light mode" title="Switch to light mode" hidden>
+  <svg class="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4.2 4.2l2.1 2.1m11.4 11.4 2.1 2.1M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>
+  <svg class="theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A9 9 0 0 1 9.5 3.5a9 9 0 1 0 11 11Z"/></svg>
+</button>
   <button type="button" id="deck-open" class="outline">Deck <span id="deck-count" class="count">0</span></button>
 </header>
 <main>

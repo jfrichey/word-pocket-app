@@ -1,7 +1,10 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#182f26"><title>Offline dictionary sources · Word Pocket</title><link rel="stylesheet" href="./style.css"></head>
+<html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#17131c"><script src="./theme.js"></script><title>Offline dictionary sources · Word Pocket</title><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./theme.css"></head>
 <body><main>
-<p><a href="./">Back to Word Pocket</a></p>
+<div class="section-head"><a href="./">Back to Word Pocket</a><button type="button" id="theme-toggle" class="outline theme-toggle" aria-label="Switch to light mode" title="Switch to light mode" hidden>
+  <svg class="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4.2 4.2l2.1 2.1m11.4 11.4 2.1 2.1M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>
+  <svg class="theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A9 9 0 0 1 9.5 3.5a9 9 0 1 0 11 11Z"/></svg>
+</button></div>
 <h1>Offline dictionary sources</h1>
 <p>Word Pocket includes an adapted, frequency-selected subset of <a href="https://www.mdbg.net/chinese/dictionary?page=cc-cedict">CC-CEDICT</a>, maintained by the CC-CEDICT contributors and published by MDBG. It is based on CEDICT by Paul Andrew Denisowski (copyright 1997, 1998).</p>
 <p>The included dictionary data is released under <a href="https://creativecommons.org/licenses/by-sa/4.0/">Creative Commons Attribution-ShareAlike 4.0 International</a>. You may <a href="./lexicon-data.mjs" download>download the adapted data</a> or get the <a href="https://www.mdbg.net/chinese/export/cedict/cedict_1_0_ts_utf-8_mdbg.txt.gz">original full dictionary</a>. The source snapshot is dated November 24, 2026.</p>
