@@ -10,6 +10,7 @@ import {canonical,localDocument,mergeDocuments} from './sync-core.mjs';
 import {noteWithPinyin} from './pronunciation.mjs';
 import {cleanReview,sameReview,reviewScores} from './reviews.mjs';
 import {createReviewSync} from './review-sync.mjs';
+import {planStudyUpdates,STUDY_UPDATE_API} from './study-updates.mjs';
 const $=id=>document.getElementById(id);
 const DECK_KEY='word-pocket.deck.v1';
 const CATEGORY_KEY='word-pocket.study-category.v1';
@@ -788,13 +789,41 @@ function renderSyncButtons(){
  const connected=Boolean(getSession()?.token);
  for(const id of ['sync-now','sync-pair','sync-disconnect'])$(id).hidden=!connected;
 }
+async function applyStudyUpdates(){
+ if(API_BASE!==STUDY_UPDATE_API)return null;
+ if(working||applyingSync||ratingBusy)throw new Error('Waiting for this save to finish.');
+ applyingSync=true;working=true;updateAdd();
+ const guarded=['capture-mode','study-mode','deck-dialog','feedback-dialog'];for(const id of guarded)$(id).inert=true;
+ try{
+  const rawDeck=localStorage.getItem(DECK_KEY);
+  const [captures,states]=await Promise.all([inbox('readonly',s=>s.getAll()),records('sync_state','readonly',s=>s.getAll())]);
+  const update=planStudyUpdates({apiBase:API_BASE,cards:savedDeck(),captures,base:states.find(x=>x.id===API_BASE)?.value?.base});
+  if(!update.receipts.length)return null;
+  if(localStorage.getItem(DECK_KEY)!==rawDeck)throw new Error('Another tab changed the deck. Sync will retry.');
+  // Save cards first. A failed receipt write can safely replay this idempotent
+  // merge; a failed card write must never record delivery of missing words.
+  if(!saveDeck(update.cards))throw new Error('Free some device storage, then Sync to add the requested vocabulary.');
+  await inbox('readwrite',s=>{for(const receipt of update.receipts)s.put(receipt);});
+  await loadInbox();return update;
+ }finally{
+  working=false;applyingSync=false;for(const id of guarded)$(id).inert=false;updateAdd();
+  if(view==='study'&&current){const updated=cards.find(c=>c.id===current.id);if(!updated||canonical(cleanCard(current,{preserveId:true}))!==canonical(updated))resetRound();}
+  if(view==='study'&&!current)resetRound();if($('deck-dialog').open)renderDialog();
+ }
+}
 async function runSync(){
  if(!remoteEnabled||!getSession()?.token||!syncEngine)return;
  if(syncRunning)return syncRunning;
  if(working||ratingBusy){scheduleSync();return;}
  if(navigator.onLine===false){status('sync-status','Offline · changes stay on this device');return;}
  const run=async()=>{
-  const collection=await syncEngine.run(),history=await reviewSync.run();
+  let collection=await syncEngine.run(),update;
+  if(collection.synced){
+   update=await applyStudyUpdates();
+   if(update)collection=await syncEngine.run();
+  }
+  const history=await reviewSync.run();
+  if(update&&collection.synced)status('capture-status','Vocabulary synced: '+update.added+' new words'+(update.updated?', '+update.updated+' existing cards expanded':'')+'.');
   if(collection.synced&&history.synced)status('sync-status','Synced');
   else{status('sync-status','Changes saved · syncing remaining updates');scheduleSync();}
  };
