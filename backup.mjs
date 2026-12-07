@@ -43,7 +43,7 @@ function validateCapture(value) {
  return c;
 }
 function fullBackup(value) {
- if(![2,3,4,5].includes(value.version))throw new Error('This backup version is not supported. Nothing was imported.');
+ if(![2,3,4,5,6].includes(value.version))throw new Error('This backup version is not supported. Nothing was imported.');
  if(!Array.isArray(value.cards)||!Array.isArray(value.captures)||
     value.cards.length>MAX_RECORDS||value.captures.length>MAX_RECORDS)throw problem();
  const notes=value.feedback??[];
@@ -56,8 +56,8 @@ function fullBackup(value) {
  return {cards:value.cards.map(validateCard),captures:value.captures.map(validateCapture),feedback,reviews,legacy:false,rejected:0};
 }
 export function createBackup(cards,captures,now=new Date(),feedback=[],reviews=[]) {
- const checked=fullBackup({version:5,cards,captures,feedback,reviews});
- return {format:'word-pocket-backup',version:5,exportedAt:now.toISOString(),cards:checked.cards,captures:checked.captures,feedback:checked.feedback,reviews:checked.reviews};
+ const checked=fullBackup({version:6,cards,captures,feedback,reviews});
+ return {format:'word-pocket-backup',version:6,exportedAt:now.toISOString(),cards:checked.cards,captures:checked.captures,feedback:checked.feedback,reviews:checked.reviews};
 }
 export function parseBackup(text) {
  if(typeof text!=='string'||new TextEncoder().encode(text).byteLength>MAX_BACKUP_BYTES)

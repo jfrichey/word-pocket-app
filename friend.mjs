@@ -1,0 +1,90 @@
+import {API_BASE} from './runtime.mjs';
+import {cleanCard,chooseFacet,segments} from './cards.mjs';
+import {noteWithPinyin} from './pronunciation.mjs';
+import {frequencyRound} from './reviews.mjs';
+const $=id=>document.getElementById(id),SESSION='word-pocket.friend-session.v1',PENDING='word-pocket.friend-join.v1';
+const el=(tag,text='',cls='')=>{const node=document.createElement(tag);node.textContent=text;node.className=cls;return node;};
+const button=(label,action,cls='outline')=>{const b=el('button',label,cls);b.type='button';b.addEventListener('click',action);return b;};
+const secret=()=>btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
+let session,cards=[],rows=[],frequencies=new Map(),round=[],position=0,lastId=null,busy=false,writing=false,current;
+try{session=JSON.parse(localStorage.getItem(SESSION)||'null');}catch{}
+let database;
+function db(){return database??=new Promise((resolve,reject)=>{const q=indexedDB.open('word-pocket.friend.v1',1);q.onupgradeneeded=()=>q.result.createObjectStore('records',{keyPath:'id'});q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});}
+async function storage(mode,apply){const database=await db();return new Promise((resolve,reject)=>{const tx=database.transaction('records',mode),q=apply(tx.objectStore('records'));tx.oncomplete=()=>resolve(q?.result);tx.onerror=tx.onabort=()=>reject(tx.error||new Error('Couldn’t save on this device.'));});}
+const namespace=()=>session?.token||'unconnected';
+const save=(key,value)=>storage('readwrite',s=>s.put({id:namespace()+':'+key,key,value}));
+async function load(){
+ const all=(await storage('readonly',s=>s.getAll())).filter(x=>x.id.startsWith(namespace()+':'));
+ cards=all.find(x=>x.key==='deck')?.value||[];rows=all.filter(x=>x.key.startsWith('capture:')).map(x=>x.value);
+ frequencies=new Map(all.filter(x=>x.key.startsWith('frequency:')).map(x=>[x.key.slice(10),x.value]));renderPending();$('count').textContent=cards.length;
+}
+async function request(path,{method='GET',value,token=session?.token}={}){
+ if(navigator.onLine===false)throw new Error('Offline. Your saved cards and captures stay on this device.');
+ const response=await fetch(API_BASE+'/api/shared/'+path,{method,headers:{...(token?{Authorization:'Bearer '+token}:{}),...(value?{'Content-Type':'application/json'}:{})},body:value?JSON.stringify(value):undefined,credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(60000)});
+ const data=await response.json();if(!response.ok)throw new Error(data.error||'Couldn’t connect. Your capture is saved.');return data;
+}
+async function refresh(){
+ if(!session?.token){$('connection').textContent='Open an invitation from the deck’s owner to connect.';return;}
+ try{
+  const status=await request('session'),deck=await request('deck'),remote=await request('captures');
+  const checked=deck.cards.map(c=>cleanCard(c,{preserveId:true}));if(checked.some(x=>!x))throw new Error('The deck could not be read.');
+  await save('deck',checked);for(const row of remote.captures)await save('capture:'+row.id,row);await load();
+  $('connection').textContent='Connected · '+status.name;
+ }catch(e){$('connection').textContent=e.message;}
+}
+function renderPending(){
+ const area=$('pending');area.replaceChildren();
+ for(const row of rows.filter(x=>x.status!=='published')){
+  const item=el('li'),text=el('div');text.append(el('p',row.text),el('small',row.error||'Saved for later'));item.append(text,button('Retry',()=>send(row)));area.append(item);
+ }
+}
+async function send(row){
+ if(busy)return;busy=true;$('add').disabled=true;$('capture-message').textContent='Making card…';
+ try{
+  await request('captures',{method:'POST',value:{id:row.id,text:row.text,context:row.context||''}});
+  const result=await request('captures/'+row.id+'/make',{method:'POST'});await save('capture:'+row.id,result.capture);await load();
+  if(result.capture.status==='published'){$('capture-message').textContent='Added';await refresh();}
+  else $('capture-message').textContent=result.capture.error||'Saved. Try again shortly.';
+ }catch(e){$('capture-message').textContent=e.message;}
+ finally{busy=false;$('add').disabled=false;}
+}
+$('capture-form').addEventListener('submit',async event=>{
+ event.preventDefault();if(busy||writing||!$('text').value.trim())return;
+ if(!session?.token){$('capture-message').textContent='Open your invitation first.';return;}
+ const text=$('text').value.trim(),row={id:crypto.randomUUID(),text,context:'',time:Date.now(),status:'pending',error:''};
+ writing=true;$('add').disabled=true;
+ try{await save('capture:'+row.id,row);if($('text').value.trim()===text)$('text').value='';await load();writing=false;await send(row);}
+ catch{$('capture-message').textContent='Couldn’t save. Keep your text and try again.';}
+ finally{writing=false;$('add').disabled=false;}
+});
+function next(){
+ if(current)lastId=current.id;
+ if(position>=round.length){round=frequencyRound(cards.map(x=>x.id),lastId,frequencies);position=0;}
+ current=cards.find(x=>x.id===round[position++]);renderCard();
+}
+function appendExample(node,text){for(const part of segments(text))node.append(part.bold?el('strong',part.text):document.createTextNode(part.text));}
+function renderCard(revealed=false){
+ const area=$('card');area.replaceChildren();if(!current){area.append(el('p','No cards yet.'));return;}
+ if(!revealed){const [kind,text]=chooseFacet(current),cue=button('',()=>renderCard(true),'study-card'),line=el('span','','cue');if(kind==='Example sentence')appendExample(line,text);else line.textContent=text;cue.append(line);area.append(cue);return;}
+ const answer=el('div','','surface answer');answer.append(el('h2',current.hanzi),el('p',current.pinyin,'pron'),el('p',current.english,'meaning'));
+ const example=el('div','','answer-example'),sentence=el('p');appendExample(sentence,current.example);example.append(sentence,el('p',current.examplePinyin),el('p',current.exampleEnglish));answer.append(example,el('p',noteWithPinyin(current.note),'answer-note'));area.append(answer);
+ const control=el('div','','study-frequency'),labels=el('div','','frequency-labels'),slider=el('input');labels.append(el('span','Less often'),el('span','More often'));slider.type='range';slider.min='0';slider.max='1';slider.step='0.001';slider.value=String(frequencies.get(current.id)??.5);slider.setAttribute('aria-label','How often to show this card');control.append(labels,slider);area.append(control);
+ const id=current.id,advance=button('Next',async()=>{advance.disabled=true;try{await save('frequency:'+id,Number(slider.value));frequencies.set(id,Number(slider.value));$('study-message').textContent='';next();}catch{$('study-message').textContent='Couldn’t save. Try again.';advance.disabled=false;}},'primary');area.append(advance);
+}
+for(const mode of ['capture','study'])$(mode+'-mode-button').addEventListener('click',()=>{for(const other of ['capture','study']){$(other).hidden=other!==mode;$(other+'-mode-button').setAttribute('aria-pressed',String(other===mode));}if(mode==='study'&&!current)next();});
+$('refresh').addEventListener('click',refresh);window.addEventListener('online',refresh);window.addEventListener('focus',refresh);
+async function start(){
+ await load();
+ const code=new URLSearchParams(location.hash.slice(1)).get('invite');
+ if(code){
+  history.replaceState(null,'',location.pathname+location.search);
+  if(!/^[A-Za-z0-9_-]{43}$/.test(code))throw new Error('Invalid invitation.');
+  let pending=JSON.parse(localStorage.getItem(PENDING)||'null');
+  if(pending?.code!==code){pending={code,token:secret()};localStorage.setItem(PENDING,JSON.stringify(pending));}
+ }
+ const pending=JSON.parse(localStorage.getItem(PENDING)||'null');
+ if(pending){const result=await request('session',{method:'POST',value:pending,token:null});session={token:pending.token,name:result.name};localStorage.setItem(SESSION,JSON.stringify(session));localStorage.removeItem(PENDING);}
+ await load();await refresh();
+}
+start().catch(e=>{$('connection').textContent=e.message;});
+if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});

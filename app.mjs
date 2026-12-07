@@ -1,4 +1,4 @@
-import {SEED, FORM_KEYS, cleanCard, segments, makeRound, chooseFacet, normalized, newId, CATEGORY_LABELS, inCategory} from './cards.mjs';
+import {SEED, FORM_KEYS, cleanCard, segments, chooseFacet, normalized, newId, CATEGORY_LABELS, inCategory} from './cards.mjs';
 import {api, capturePayload, reviewedCards, cardKey, MAX_CAPTURE_TEXT, looksLikeApiKey, setupInputIssue, AI_PROVIDERS, isProvider} from './ai.mjs';
 import {lookupCapture} from './lookup.mjs';
 import {createBackup,parseBackup,mergeBackup,MAX_BACKUP_BYTES} from './backup.mjs';
@@ -8,8 +8,9 @@ import {API_BASE,remoteEnabled,getSession,saveSession,syncRequest,deviceToken} f
 import {createSyncEngine} from './sync.mjs';
 import {canonical,localDocument,mergeDocuments} from './sync-core.mjs';
 import {noteWithPinyin} from './pronunciation.mjs';
-import {cleanReview,sameReview,reviewScores} from './reviews.mjs';
+import {cleanReview,sameReview,reviewFrequencies,frequencyRound} from './reviews.mjs';
 import {createReviewSync} from './review-sync.mjs';
+import {initializeSharing} from './sharing.mjs';
 import {planStudyUpdates,STUDY_UPDATE_API} from './study-updates.mjs';
 const $=id=>document.getElementById(id);
 const DECK_KEY='word-pocket.deck.v1';
@@ -25,7 +26,7 @@ let cards=[], queued=[], queueId=null, activePhoto='', pendingContext='', photoV
 let round=[], position=0, lastId=null, current=null, revealed=false, view='capture', dialogMode='deck', installPrompt=null;
 let processing=false, batchStop=false, feedbackCard=null, feedbackBusy=false, syncingFeedback=false;
 let syncEngine,reviewSync,syncTimer,syncRunning,applyingSync=false;
-let reviews=[],scores=new Map(),ratingBusy=false,studyTurn=0;
+let reviews=[],scores=new Map(),ratingBusy=false,studyTurn=0,frequencyDraft=.5,frequencyInitial=.5;
 let dbPromise, draftCapture, setupChecking=false, connection=null, setupBusy=false, balanceBusy=false, setupVersion=0, working=false, photoLoading=false;
 function getDB(){
  if(!dbPromise) dbPromise=new Promise((resolve,reject)=>{
@@ -50,7 +51,7 @@ const feedbackStore=(mode,apply)=>records('feedback',mode,apply);
 const reviewsStore=(mode,apply)=>records('reviews',mode,apply);
 async function loadReviews(){
  const rows=await reviewsStore('readonly',s=>s.getAll());
- reviews=rows.map(cleanReview);scores=reviewScores(reviews);
+ reviews=rows.map(cleanReview);scores=reviewFrequencies(reviews);
 }
 async function acceptReviews(incoming,{uploaded=false}={}){
  if(!incoming.length)return;
@@ -523,12 +524,13 @@ async function commitDraft(e){
 }
 function facetsForSave(c){return c.hanzi||c.pinyin||c.english||segments(c.example).some(x=>x.bold);}
 function resetRound(){
- round=makeRound(inCategory(cards,studyCategory),lastId,Math.random,scores);position=0;drawCurrent();
+ round=frequencyRound(inCategory(cards,studyCategory).map(c=>c.id),lastId,scores);position=0;drawCurrent();
 }
 function drawCurrent(){
  studyTurn++;
  const card=cards.find(c=>c.id===round[position]);
  current=card?{...card,facet:chooseFacet(card)}:null;
+ frequencyInitial=frequencyDraft=card?(scores.get(card.id)??.5):.5;
  revealed=false;renderStudy();
 }
 function nextCard(){
@@ -537,16 +539,17 @@ function nextCard(){
  if(position>=round.length){resetRound();return;}
  drawCurrent();
 }
-async function rateCard(cardId,turn,correct){
+async function rateCard(cardId,turn){
  if(ratingBusy||working||applyingSync||!revealed||studyTurn!==turn||current?.id!==cardId)return;
+ if(frequencyDraft===frequencyInitial){nextCard();$('study-content').querySelector('.study-card')?.focus({preventScroll:true});return;}
  ratingBusy=true;renderStudy();status('study-message');
- const review=cleanReview({id:newId(),cardId,time:Date.now(),correct});
+ const review=cleanReview({id:newId(),cardId,time:reviews.reduce((time,r)=>Math.max(time,r.time+1),Date.now()),frequency:frequencyDraft});
  let advanced=false;
  try{
   await reviewsStore('readwrite',s=>s.add(review));
   // The result is already durable. A later read failure must not invite a
   // second rating for this same answer.
-  reviews.push(review);scores=reviewScores(reviews);
+  reviews.push(review);scores=reviewFrequencies(reviews);
   await loadReviews().catch(()=>{});
   if(studyTurn===turn&&current?.id===cardId){nextCard();advanced=true;}
  }catch{status('study-message','Couldn’t save your result. Try again.');}
@@ -581,18 +584,18 @@ function renderStudy(){
   }
   if(current.note)box.append(elem('p',noteWithPinyin(current.note),'answer-note'));
   area.append(box);
-  const grades=elem('div','','study-grades'),cardId=current.id,turn=studyTurn;
-  for(const [label,correct,title]of [['👍',true,'Got it right'],['👎',false,'Got it wrong']]){
-   const b=action(label,'outline',()=>rateCard(cardId,turn,correct));
-   b.setAttribute('aria-label',title);b.title=title;b.disabled=ratingBusy;grades.append(b);
-  }
-  area.append(grades);
+  const frequency=elem('div','','study-frequency'),labels=elem('div','','frequency-labels'),slider=elem('input');
+  labels.append(elem('span','Less often'),elem('span','More often'));
+  slider.type='range';slider.min='0';slider.max='1';slider.step='0.001';slider.value=String(frequencyDraft);slider.disabled=ratingBusy;
+  slider.setAttribute('aria-label','How often to show this card');
+  slider.addEventListener('input',()=>{frequencyDraft=Number(slider.value);});
+  frequency.append(labels,slider);area.append(frequency);
  }
  const controls=elem('div','','study-controls');
  const report=action('?','outline report-card',()=>openFeedback(current));
  report.setAttribute('aria-label','Leave a note about this card');
  controls.append(action('Remove','subtle',()=>removeCard(current.id)),report);
- if(revealed)controls.append(action('Next','primary',()=>{nextCard();area.querySelector('.study-card')?.focus({preventScroll:true});}));
+ if(revealed){const id=current.id,turn=studyTurn;controls.append(action('Next','primary',()=>rateCard(id,turn)));}
  for(const b of controls.children)b.disabled=ratingBusy;
  $('study-category').disabled=ratingBusy;
  area.append(controls);
@@ -835,15 +838,16 @@ async function runSync(){
 }
 async function initializeSync(){
  if(!remoteEnabled)return;
+ initializeSharing();
  $('sync-open').hidden=false;
  syncEngine=createSyncEngine({request:syncRequest,readLocal:readLocalCollection,applyLocal:applySyncedCollection,
   readState:async()=>{const rows=await records('sync_state','readonly',s=>s.getAll());return rows.find(x=>x.id===API_BASE)?.value;},
   writeState:value=>records('sync_state','readwrite',s=>s.put({id:API_BASE,value})),
   onStatus:message=>status('sync-status',message==='Synced'?'Syncing study results…':message),online:()=>navigator.onLine!==false});
- reviewSync=createReviewSync({request:syncRequest,readLocal:()=>reviewsStore('readonly',s=>s.getAll()),
+ reviewSync=createReviewSync({path:'reviews-v2',request:syncRequest,readLocal:()=>reviewsStore('readonly',s=>s.getAll()),
   markUploaded:rows=>acceptReviews(rows,{uploaded:true}),applyRemote:acceptReviews,
-  readCursor:async()=>{const rows=await records('sync_state','readonly',s=>s.getAll());return rows.find(x=>x.id===API_BASE+'/reviews')?.value||0;},
-  writeCursor:value=>records('sync_state','readwrite',s=>s.put({id:API_BASE+'/reviews',value}))});
+  readCursor:async()=>{const rows=await records('sync_state','readonly',s=>s.getAll());return rows.find(x=>x.id===API_BASE+'/reviews-v2')?.value||0;},
+  writeCursor:value=>records('sync_state','readwrite',s=>s.put({id:API_BASE+'/reviews-v2',value}))});
  $('sync-open').addEventListener('click',()=>{renderSyncButtons();$('sync-dialog').showModal();runSync();});
  $('sync-close').addEventListener('click',()=>$('sync-dialog').close());
  $('sync-now').addEventListener('click',runSync);

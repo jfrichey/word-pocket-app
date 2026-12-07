@@ -17,7 +17,7 @@ main{padding-top:.65rem;min-height:calc(100dvh - 52px)}
 .cue{margin:0;font-size:clamp(1.9rem,7vw,2.8rem)}.answer{min-height:clamp(290px,58dvh,520px);padding:1.2rem}
 .study-controls{display:flex;gap:.55rem;margin-top:.7rem;align-items:center}.study-controls .primary{margin-left:auto;min-width:7rem}
 .study-controls button{min-height:46px}.study-controls .report-card{min-width:46px;font-size:1.1rem}
-.study-grades{display:flex;gap:.75rem;margin-top:.8rem}.study-grades button{flex:1;min-height:56px;font-size:1.6rem}
+.study-frequency{margin-top:.8rem}.frequency-labels{display:flex;justify-content:space-between;font-size:.9rem;color:var(--dim)}.study-frequency input[type=range]{width:100%;min-height:48px;margin:0;padding:0;accent-color:var(--purple);cursor:pointer}
 .answer-example .example-pinyin{color:var(--purple);line-height:1.6;font-size:1rem}
 #study-message{display:flex;align-items:center;gap:.65rem}#study-message:empty{display:none}
 #study-count{font-variant-numeric:tabular-nums}.capture-row small{white-space:pre-wrap}.capture-row .capture-error{color:#8e3145}
