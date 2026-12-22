@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#17131c">
 <meta name="referrer" content="no-referrer">
-<title>词袋 · 学英语</title>
+<title>Learning English · Word Pocket</title>
 <script src="./theme.js"></script>
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="./style.css">
@@ -14,8 +14,8 @@
 </head>
 <body>
 <header class="mast">
-  <div class="brand"><strong>词袋</strong></div>
-  <a class="outline switch-deck" id="switch" href="./" hidden aria-label="切换到学中文"><span>学英语</span><span aria-hidden="true">⇄</span>学中文</a>
+  <h1 class="deck-title" lang="en"><span>Learning</span> English</h1>
+  <a class="outline switch-deck" id="switch" href="./" hidden lang="en" title="切换到学中文" aria-description="Switch to learning Mandarin">Swap</a>
   <button type="button" id="sync" class="subtle">同步</button>
   <button type="button" id="theme-toggle" class="outline theme-toggle" hidden aria-label="切换主题">
     <svg class="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4.2 4.2l2.1 2.1m11.4 11.4 2.1 2.1M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>
@@ -79,7 +79,7 @@
   <div class="section-head"><h2>邀请好友</h2><button class="outline" data-close>完成</button></div>
   <form id="invite-form"><label>好友名字<input id="friend-name" maxlength="80" required placeholder="方便你辨认"></label>
   <button class="primary">生成邀请链接</button></form>
-  <p class="status">好友可查看两个词袋并添加文字。每月共可请求制卡 20 次，计入你的额度。</p>
+  <p class="status">你和好友共享中文和英文两个词袋。双方都能复习和输入文字制卡，新卡会同步给对方。复习频率各自保存。好友每月共可请求制卡 20 次，计入你的额度。</p>
   <p class="status" role="status" id="invite-status"></p><div id="invite-link" class="actions"></div>
   <ul id="invite-list" class="deck-list"></ul>
 </div></dialog>

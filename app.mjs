@@ -4,7 +4,7 @@ import {lookupCapture} from './lookup.mjs';
 import {createBackup,parseBackup,mergeBackup,MAX_BACKUP_BYTES} from './backup.mjs';
 import {deliverApprovedCards} from './approved-cards.mjs';
 import {cleanFeedback,sendFeedback} from './feedback.mjs';
-import {API_BASE,remoteEnabled,getSession,saveSession,syncRequest,deviceToken} from './transport.mjs';
+import {API_BASE,remoteEnabled,getSession,saveSession,syncRequest,deviceToken,watchDeck} from './transport.mjs';
 import {createSyncEngine} from './sync.mjs';
 import {canonical,localDocument,mergeDocuments} from './sync-core.mjs';
 import {noteWithPinyin} from './pronunciation.mjs';
@@ -880,9 +880,8 @@ async function initializeSync(){
   }
  }
  renderSyncButtons();
- window.addEventListener('online',runSync);window.addEventListener('focus',runSync);
+ watchDeck(runSync);
  window.addEventListener('storage',e=>{if(e.key===DECK_KEY){loadDeck();scheduleSync();}});
- setInterval(()=>{if(document.visibilityState!=='hidden')runSync();},30000);
  await runSync();
 }
 document.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>setMode(b.dataset.mode)));

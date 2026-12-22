@@ -1,5 +1,5 @@
-import {API_BASE} from './runtime.mjs';
-import {cleanCard,chooseFacet,segments} from './cards.mjs';
+import {API_BASE,watchDeck} from './transport.mjs';
+import {cleanCard,chooseFacet,segments,normalized} from './cards.mjs';
 import {noteWithPinyin} from './pronunciation.mjs';
 import {frequencyRound} from './reviews.mjs';
 const $=id=>document.getElementById(id),SESSION='word-pocket.friend-session.v1',PENDING='word-pocket.friend-join.v1';
@@ -15,8 +15,10 @@ const namespace=()=>session?.token||'unconnected';
 const save=(key,value)=>storage('readwrite',s=>s.put({id:namespace()+':'+key,key,value}));
 async function load(){
  const all=(await storage('readonly',s=>s.getAll())).filter(x=>x.id.startsWith(namespace()+':'));
+ const previous=cards;
  cards=all.find(x=>x.key==='deck')?.value||[];rows=all.filter(x=>x.key.startsWith('capture:')).map(x=>x.value);
  frequencies=new Map(all.filter(x=>x.key.startsWith('frequency:')).map(x=>[x.key.slice(10),x.value]));renderPending();$('count').textContent=cards.length;
+ if($('library').open&&JSON.stringify(previous)!==JSON.stringify(cards))renderList();
 }
 async function request(path,{method='GET',value,token=session?.token}={}){
  if(navigator.onLine===false)throw new Error('Offline. Your saved cards and captures stay on this device.');
@@ -27,13 +29,22 @@ function switchAccess(){
   const toggle=document.getElementById('english-switch');
   if(toggle)toggle.hidden=session?.both!==true;
 }
-async function refresh(){
-  switchAccess();
+let refreshing;
+function refresh(){
+ if(!refreshing)refreshing=fetchDeck().finally(()=>{refreshing=null;});
+ return refreshing;
+}
+async function fetchDeck(){
+ switchAccess();
  if(!session?.token){$('connection').textContent='Open an invitation from the deck’s owner to connect.';return;}
  try{
   const status=await request('session'),deck=await request('deck'),remote=await request('captures');
   const checked=deck.cards.map(c=>cleanCard(c,{preserveId:true}));if(checked.some(x=>!x))throw new Error('The deck could not be read.');
   await save('deck',checked);for(const row of remote.captures)await save('capture:'+row.id,row);await load();
+  // A first shared card can arrive while the empty Study screen is open.
+  // Keep a current answer and its unsaved slider untouched on additions.
+  if(current&&!cards.some(c=>c.id===current.id)){current=null;round=[];position=0;}
+  if(!$('study').hidden&&!current)next();
   $('connection').textContent='Connected · '+status.name;
  }catch(e){$('connection').textContent=e.message;}
 }
@@ -48,7 +59,7 @@ async function send(row){
  try{
   await request('captures',{method:'POST',value:{id:row.id,text:row.text,context:row.context||''}});
   const result=await request('captures/'+row.id+'/make',{method:'POST'});await save('capture:'+row.id,result.capture);await load();
-  if(result.capture.status==='published'){$('capture-message').textContent='Added';await refresh();}
+  if(result.capture.status==='published'){$('capture-message').textContent='Added';await refreshing;await refresh();}
   else $('capture-message').textContent=result.capture.error||'Saved. Try again shortly.';
  }catch(e){$('capture-message').textContent=e.message;}
  finally{busy=false;$('add').disabled=false;}
@@ -68,6 +79,28 @@ function next(){
  current=cards.find(x=>x.id===round[position++]);renderCard();
 }
 function appendExample(node,text){for(const part of segments(text))node.append(part.bold?el('strong',part.text):document.createTextNode(part.text));}
+// This view uses the shared cards the friend can already study, never the
+// owner's sync document, captures, account settings, or study history.
+function renderList(){
+ const list=$('list'),query=normalized($('search').value);
+ const opened=new Set([...list.querySelectorAll('details[open]')].map(item=>item.dataset.card));
+ list.replaceChildren();
+ for(const c of [...cards].reverse()){
+  if(query&&![c.hanzi,c.pinyin,c.english,c.example,c.exampleEnglish,c.note].some(v=>normalized(v).includes(query)))continue;
+  const row=el('li'),item=el('details','','item-main'),summary=el('summary',c.hanzi||c.english||c.pinyin||c.example.replaceAll('**',''));
+  if(c.hanzi)summary.lang='zh-Hans';
+  item.dataset.card=c.id;item.open=opened.has(c.id);
+  summary.append(el('small',[c.pinyin,c.hanzi&&c.english].filter(Boolean).join(' · ')));
+  item.append(summary);
+  const sentence=el('p');sentence.lang='zh-Hans';appendExample(sentence,c.example);item.append(sentence);
+  for(const line of [c.examplePinyin,c.exampleEnglish,noteWithPinyin(c.note)])if(line)item.append(el('p',line));
+  row.append(item);list.append(row);
+ }
+ if(!list.children.length)list.append(el('li',query?'No matching cards.':'No saved cards yet.'));
+}
+$('deck-open').addEventListener('click',()=>{$('search').value='';renderList();$('library').showModal();});
+$('search').addEventListener('input',renderList);
+$('deck-close').addEventListener('click',()=>$('library').close());
 function renderCard(revealed=false){
  const area=$('card');area.replaceChildren();if(!current){area.append(el('p','No cards yet.'));return;}
  if(!revealed){const [kind,text]=chooseFacet(current),cue=button('',()=>renderCard(true),'study-card'),line=el('span','','cue');if(kind==='Example sentence')appendExample(line,text);else line.textContent=text;cue.append(line);area.append(cue);return;}
@@ -77,7 +110,7 @@ function renderCard(revealed=false){
  const id=current.id,advance=button('Next',async()=>{advance.disabled=true;try{await save('frequency:'+id,Number(slider.value));frequencies.set(id,Number(slider.value));$('study-message').textContent='';next();}catch{$('study-message').textContent='Couldn’t save. Try again.';advance.disabled=false;}},'primary');area.append(advance);
 }
 for(const mode of ['capture','study'])$(mode+'-mode-button').addEventListener('click',()=>{for(const other of ['capture','study']){$(other).hidden=other!==mode;$(other+'-mode-button').setAttribute('aria-pressed',String(other===mode));}if(mode==='study'&&!current)next();});
-$('refresh').addEventListener('click',refresh);window.addEventListener('online',refresh);window.addEventListener('focus',refresh);
+$('refresh').addEventListener('click',refresh);
 async function start(){
  await load();
  const code=new URLSearchParams(location.hash.slice(1)).get('invite');
@@ -89,7 +122,9 @@ async function start(){
  }
  const pending=JSON.parse(localStorage.getItem(PENDING)||'null');
  if(pending){const result=await request('session',{method:'POST',value:pending,token:null});session={token:pending.token,name:result.name};localStorage.setItem(SESSION,JSON.stringify(session));localStorage.removeItem(PENDING);localStorage.removeItem('word-pocket.en.pending.v1');}
- switchAccess();await load();await refresh();
+ switchAccess();await load();
+ watchDeck(()=>{if(session?.token&&!busy&&!writing&&!refreshing)return refresh();});
+ await refresh();
 }
 start().catch(e=>{$('connection').textContent=e.message;});
 if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});

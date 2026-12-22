@@ -11,12 +11,18 @@ export function initializeSharing(){
   }
   const dialog=element('dialog'),inside=element('div'),heading=element('div'),title=element('h2','Share deck'),close=element('button','Done');
   inside.className='dialog-inner';heading.className='section-head';close.className='outline';close.type='button';heading.append(title,close);inside.append(heading);
-  inside.append(element('p','Friends can view and add cards. Each invitation shares 20 AI requests a month across the selected decks.'));
+  const scope=element('p');
+  scope.setAttribute('aria-live','polite');
+  inside.append(scope,element('p','Your friend can add words by typing. They have 20 AI requests a month across the shared decks. Study preferences stay separate.'));
   const form=element('form'),label=element('label','Friend’s name'),name=element('input'),submit=element('button','Create invitation');
   label.className='field-label';name.required=true;name.maxLength=80;label.append(name);submit.className='primary';submit.type='submit';
   const access=element('label'),both=element('input');
   both.type='checkbox';both.checked=true;access.className='check-line';
   access.append(both,element('span','Include English with Mandarin'));
+  const describe=()=>{scope.textContent=both.checked
+    ?'You and your friend can study and add words to the same Mandarin and English decks. New cards sync both ways.'
+    :'You and your friend can study and add words to the same Mandarin deck. English stays private for this invitation.';};
+  both.addEventListener('change',describe);describe();
   form.append(label,access,submit);inside.append(form);
   const message=element('p'),linkArea=element('p'),list=element('ul');message.className='status';message.setAttribute('role','status');list.className='deck-list';inside.append(message,linkArea,list);dialog.append(inside);document.body.append(dialog);
   close.addEventListener('click',()=>dialog.close());dialog.addEventListener('close',()=>dialog.remove());dialog.showModal();
@@ -35,7 +41,7 @@ export function initializeSharing(){
     if(both.checked){
       const invite=await inviteBoth(name.value);
       showInvite(linkArea,invite);
-      message.textContent='Both decks · Open once in a regular browser within 3 days.';
+      message.textContent='Mandarin and English · Open in a regular browser within 3 days.';
       await refresh().catch(()=>{});return;
     }
     const invite=await syncRequest('invitations',{method:'POST',value:{name:name.value.trim()}});

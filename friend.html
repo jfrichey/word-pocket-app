@@ -1,11 +1,19 @@
 <!doctype html>
-<html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#17131c"><title>Word Pocket · Shared deck</title><script src="./theme.js"></script><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./theme.css">
+<html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#17131c"><title>Learning Mandarin · Word Pocket</title><script src="./theme.js"></script><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./theme.css">
 <link rel="stylesheet" href="./languages.css"><link rel="icon" href="./icon.svg"></head>
-<body><header class="mast"><div class="brand"><strong lang="zh-Hans">词袋</strong></div><a id="english-switch" class="outline switch-deck" href="./english.html?shared=1" hidden aria-label="Switch to learning English"><span>Mandarin</span><span aria-hidden="true">⇄</span>English</a><button type="button" id="theme-toggle" class="outline theme-toggle" aria-label="Switch to light mode" title="Switch to light mode" hidden>
+<body><header class="mast"><h1 class="deck-title" lang="en"><span>Learning</span> Mandarin</h1><a id="english-switch" class="outline switch-deck" href="./english.html?shared=1" hidden title="Switch to learning English">Swap</a>
+<button id="refresh" class="subtle">Sync</button>
+<button type="button" id="theme-toggle" class="outline theme-toggle" aria-label="Switch to light mode" title="Switch to light mode" hidden>
   <svg class="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4.2 4.2l2.1 2.1m11.4 11.4 2.1 2.1M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>
   <svg class="theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A9 9 0 0 1 9.5 3.5a9 9 0 1 0 11 11Z"/></svg>
 </button>
-<button id="refresh" class="outline">Sync</button><span id="count"></span></header>
+<button type="button" id="deck-open" class="outline">Deck <span id="count" class="count">0</span></button></header>
 <main><p id="connection" class="status" role="status"></p><nav class="modes"><button id="capture-mode-button" aria-pressed="true">Capture</button><button id="study-mode-button" aria-pressed="false">Study</button></nav>
 <section id="capture"><form id="capture-form" class="surface quick-capture"><label class="visually-hidden" for="text">Chinese, English, or pinyin</label><textarea id="text" maxlength="1000" rows="3" placeholder="Chinese, English, or pinyin" required></textarea><div class="quick-actions"><button id="add" class="primary">Add</button></div><p class="status">Adds to the shared deck. Sends this text to OpenRouter and its AI provider.</p></form><p id="capture-message" class="status" role="status"></p><ul id="pending" class="deck-list"></ul></section>
-<section id="study" hidden><div id="card"></div><p id="study-message" class="status" role="status"></p></section></main><script type="module" src="./friend.mjs"></script></body></html>
+<section id="study" hidden><div id="card"></div><p id="study-message" class="status" role="status"></p></section></main>
+<dialog id="library" aria-labelledby="deck-title"><div class="dialog-inner">
+  <div class="section-head"><h2 id="deck-title">Mandarin deck</h2><button type="button" class="outline" id="deck-close">Done</button></div>
+  <label class="field-label">Search cards<input type="search" id="search" placeholder="Chinese, pinyin, or English"></label>
+  <ul id="list" class="deck-list"></ul>
+</div></dialog>
+<script type="module" src="./friend.mjs"></script></body></html>

@@ -1,4 +1,4 @@
-import {getSession,syncRequest} from './transport.mjs';
+import {getSession,syncRequest,watchDeck} from './transport.mjs';
 import {MAX_IMAGE,cleanEnglish} from './english-model.mjs';
 import {englishStore} from './english-storage.mjs';
 import {englishLibrary} from './english-sync.mjs';
@@ -22,11 +22,11 @@ let busy=false,refreshing,showProgress=false,photo='',choosing=false;
 const status=(area,message)=>{$(area).textContent=message;};
 const explain=e=>/[\u3400-\u9fff]/.test(e.message)?e.message:'暂时无法完成，请稍后重试。';
 const pending=()=>state.captures.filter(c=>c.status!=='published');
-function render() {
+function render(cardsChanged=true) {
   $('count').textContent=state.cards.length;
   $('waiting-count').textContent=pending().length;
   $('waiting').hidden=!pending().length;
-  if($('library').open)renderList();
+  if(cardsChanged&&$('library').open)renderList();
   const queue=$('queue');queue.replaceChildren();
   for(const row of pending()){
     const line=el('li'),p=el('div','','item-main'),retry=button('重试',()=>send(row));
@@ -36,7 +36,11 @@ function render() {
   }
   studyUI?.changed();
 }
-async function reload(){state=await library.read();render();}
+async function reload(){
+  const previous=state.cards;
+  state=await library.read();
+  render(previous!==state.cards && JSON.stringify(previous)!==JSON.stringify(state.cards));
+}
 async function refresh(visible=false){
   if(!library)return;
   if(visible){showProgress=true;status('connection','同步中…');}
@@ -49,10 +53,13 @@ async function refresh(visible=false){
   return refreshing;
 }
 function renderList(){
-  const list=$('list'),q=$('search').value.toLowerCase().trim();list.replaceChildren();
+  const list=$('list'),q=$('search').value.toLowerCase().trim();
+  const opened=new Set([...list.querySelectorAll('details[open]')].map(item=>item.dataset.card));
+  list.replaceChildren();
   for(const c of [...state.cards].reverse()){
     if(![c.term,c.meaning,c.example,c.translation,c.note].some(v=>v.toLowerCase().includes(q)))continue;
     const row=el('li'),item=el('details','','item-main'),summary=el('summary',c.term);
+    item.dataset.card=c.id;item.open=opened.has(c.id);
     summary.append(el('small',[c.ipa,c.meaning].filter(Boolean).join(' · ')));
     item.append(summary,details(c));
     if(!guest){
@@ -216,6 +223,6 @@ async function start(){
   lock(false);render();await refresh();
 }
 $('sync').onclick=()=>library?refresh(true):location.reload();
-for(const event of ['online','focus','pageshow'])window.addEventListener(event,()=>refresh());
+watchDeck(()=>{if(!busy&&!refreshing)return refresh();});
 start().catch(e=>status('connection',explain(e)));
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});

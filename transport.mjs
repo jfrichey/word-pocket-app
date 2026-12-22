@@ -17,3 +17,16 @@ export async function syncRequest(path,{method='GET',value}={}){
  return response.json();
 }
 export const deviceToken=()=>btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
+
+// The active deck pulls shared cards while it is visible. This never submits
+// a queued capture to the AI provider. Restored tabs also catch up immediately.
+export function watchDeck(update){
+ const refresh=()=>{
+  if(document.visibilityState!=='hidden'&&navigator.onLine!==false)return update();
+ };
+ window.addEventListener('online',refresh);
+ window.addEventListener('focus',refresh);
+ window.addEventListener('pageshow',event=>{if(event.persisted)refresh();});
+ document.addEventListener('visibilitychange',refresh);
+ setInterval(refresh,30000);
+}
