@@ -1,15 +1,23 @@
+import {inviteBoth,showInvite} from './dual.mjs';
 import {syncRequest,getSession} from './transport.mjs';
 const element=(tag,text='')=>{const e=document.createElement(tag);e.textContent=text;return e;};
 export function initializeSharing(){
  const actions=document.getElementById('sync-dialog').querySelector('.actions');if(!actions)return;
  const launch=element('button','Share deck');launch.type='button';launch.className='outline';actions.append(launch);
  launch.addEventListener('click',async()=>{
-  if(!getSession()?.token)return;
+  if(!getSession()?.token){
+   document.getElementById('sync-status').textContent='Connect this device before sharing.';
+   return;
+  }
   const dialog=element('dialog'),inside=element('div'),heading=element('div'),title=element('h2','Share deck'),close=element('button','Done');
   inside.className='dialog-inner';heading.className='section-head';close.className='outline';close.type='button';heading.append(title,close);inside.append(heading);
-  inside.append(element('p','Friends can view cards and add words. Each invitation allows 20 AI requests a month within your existing allowance.'));
+  inside.append(element('p','Friends can view and add cards. Each invitation shares 20 AI requests a month across the selected decks.'));
   const form=element('form'),label=element('label','Friend’s name'),name=element('input'),submit=element('button','Create invitation');
-  label.className='field-label';name.required=true;name.maxLength=80;label.append(name);submit.className='primary';submit.type='submit';form.append(label,submit);inside.append(form);
+  label.className='field-label';name.required=true;name.maxLength=80;label.append(name);submit.className='primary';submit.type='submit';
+  const access=element('label'),both=element('input');
+  both.type='checkbox';both.checked=true;access.className='check-line';
+  access.append(both,element('span','Include English with Mandarin'));
+  form.append(label,access,submit);inside.append(form);
   const message=element('p'),linkArea=element('p'),list=element('ul');message.className='status';message.setAttribute('role','status');list.className='deck-list';inside.append(message,linkArea,list);dialog.append(inside);document.body.append(dialog);
   close.addEventListener('click',()=>dialog.close());dialog.addEventListener('close',()=>dialog.remove());dialog.showModal();
   async function refresh(){
@@ -23,10 +31,17 @@ export function initializeSharing(){
   form.addEventListener('submit',async event=>{
    event.preventDefault();if(submit.disabled)return;submit.disabled=true;message.textContent='Creating invitation…';
    try{
+    linkArea.replaceChildren();
+    if(both.checked){
+      const invite=await inviteBoth(name.value);
+      showInvite(linkArea,invite);
+      message.textContent='Both decks · Open once in a regular browser within 3 days.';
+      await refresh().catch(()=>{});return;
+    }
     const invite=await syncRequest('invitations',{method:'POST',value:{name:name.value.trim()}});
     if(!/^[A-Za-z0-9_-]{43}$/.test(invite.code))throw new Error('The invitation was not confirmed.');
     const url=new URL('./friend.html',location.href);url.hash='invite='+invite.code;
-    const link=element('a',url.href);link.href=url.href;link.referrerPolicy='no-referrer';linkArea.replaceChildren(link);
+    showInvite(linkArea,{url:url.href});
     message.textContent='Send this link to '+invite.name+'. It works once and expires in 3 days.';await refresh();
    }catch(e){message.textContent=e.message;}finally{submit.disabled=false;}
   });

@@ -1,0 +1,45 @@
+.mast .switch-deck { white-space: nowrap; padding-inline: .6rem; gap: .36rem; font-size: .85rem; }
+.switch-deck span:first-child { font-weight: 500; color: var(--dim); }
+.switch-deck span[aria-hidden] { color: var(--purple); font-size: 1.1rem; line-height: 1; }
+.mast { gap: .4rem; }
+.mast .brand { flex: 0 0 auto; margin-right: auto; }
+#add { margin-left: auto; }
+#invite-link, .invite-link { min-width: 0; overflow-wrap: anywhere; }
+#invite-link input, .invite-link input { margin-block: 0 .35rem; font-size: .88rem; }
+#library .item-main, #queue .item-main { overflow-wrap: anywhere; }
+#library .item-main > summary { cursor:pointer; }
+#library summary small { margin-top: .18rem; }
+#library .actions { gap: .4rem; }
+#study-content .answer { overflow-wrap: anywhere; }
+#study-content .cue { text-align: left; }
+#study-content .study-card { justify-content:center; }
+#study-content .study-controls { flex-wrap:wrap; }
+#study-content .study-controls .primary { min-width: 6rem; }
+#connection:empty, #queue:empty { display:none; }
+@media(max-width:530px) {
+  .mast { padding-inline:.72rem; gap:.32rem; }
+  .mast .switch-deck { padding-inline:.45rem; }
+  .mast .switch-deck span:first-child { display:none; }
+  .mast #deck-open, .mast #deck { padding-inline:.5rem; }
+  .mast:has(#install:not([hidden])) #install { order:6; }
+}
+@media(max-width:355px) {
+  .mast .brand { font-size:1.05rem; }
+  .mast { padding-inline:.45rem; gap:.22rem; }
+  .mast .outline, .mast .subtle { font-size:.78rem; }
+}
+.mast .switch-deck { display: inline-flex; align-items: center; }
+.mast .theme-toggle { flex-shrink: 0; }
+#disclosure { font-size: .8rem; }
+#invite-list li span, .deck-list li > span { min-width: 0; overflow-wrap: anywhere; }
+#list .item-main, #queue .item-main { overflow-wrap: anywhere; }
+@media(max-width:410px) {
+  .mast:has(#deck-open) { padding-inline:.5rem; gap:.25rem; }
+  .mast:has(#deck-open) .switch-deck { font-size:.8rem; padding-inline:.4rem; }
+  .mast #sync-open { padding-inline:.2rem; }
+}
+@media(max-width:355px) {
+  .mast:has(#deck-open) { padding-inline:.35rem; gap:.15rem; }
+  .mast:has(#deck-open) .switch-deck { padding-inline:.3rem; }
+  .mast #deck-open { padding-inline:.3rem; }
+}

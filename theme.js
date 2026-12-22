@@ -21,7 +21,9 @@
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute("content", theme === "dark" ? "#17131c" : "#f7f5ef");
     if (button) {
-      const label = theme === "dark" ? "Switch to light mode" : "Switch to dark mode";
+      const label = document.documentElement.lang === "zh-Hans"
+        ? (theme === "dark" ? "切换到浅色模式" : "切换到深色模式")
+        : (theme === "dark" ? "Switch to light mode" : "Switch to dark mode");
       button.setAttribute("aria-label", label);
       button.setAttribute("title", label);
       button.hidden = false;

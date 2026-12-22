@@ -23,7 +23,12 @@ async function request(path,{method='GET',value,token=session?.token}={}){
  const response=await fetch(API_BASE+'/api/shared/'+path,{method,headers:{...(token?{Authorization:'Bearer '+token}:{}),...(value?{'Content-Type':'application/json'}:{})},body:value?JSON.stringify(value):undefined,credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(60000)});
  const data=await response.json();if(!response.ok)throw new Error(data.error||'Couldn’t connect. Your capture is saved.');return data;
 }
+function switchAccess(){
+  const toggle=document.getElementById('english-switch');
+  if(toggle)toggle.hidden=session?.both!==true;
+}
 async function refresh(){
+  switchAccess();
  if(!session?.token){$('connection').textContent='Open an invitation from the deck’s owner to connect.';return;}
  try{
   const status=await request('session'),deck=await request('deck'),remote=await request('captures');
@@ -83,8 +88,8 @@ async function start(){
   if(pending?.code!==code){pending={code,token:secret()};localStorage.setItem(PENDING,JSON.stringify(pending));}
  }
  const pending=JSON.parse(localStorage.getItem(PENDING)||'null');
- if(pending){const result=await request('session',{method:'POST',value:pending,token:null});session={token:pending.token,name:result.name};localStorage.setItem(SESSION,JSON.stringify(session));localStorage.removeItem(PENDING);}
- await load();await refresh();
+ if(pending){const result=await request('session',{method:'POST',value:pending,token:null});session={token:pending.token,name:result.name};localStorage.setItem(SESSION,JSON.stringify(session));localStorage.removeItem(PENDING);localStorage.removeItem('word-pocket.en.pending.v1');}
+ switchAccess();await load();await refresh();
 }
 start().catch(e=>{$('connection').textContent=e.message;});
 if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
