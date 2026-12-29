@@ -36,16 +36,26 @@ function refresh(){
 }
 async function fetchDeck(){
  switchAccess();
- if(!session?.token){$('connection').textContent='Open an invitation from the deck’s owner to connect.';return;}
+  if(!session?.token){
+    // A previous page can finish the join while this one is open.
+    if(resumeDualJoin())return;
+    if(JSON.parse(localStorage.getItem(SESSION)||'null')?.token){location.reload();return;}
+    $('connection').textContent='Open the full invitation link in this browser to connect.';
+    $('count').textContent='—';
+    return;
+  }
  try{
-  const status=await request('session'),deck=await request('deck'),remote=await request('captures');
+   const status=await request('session'),deck=await request('deck');
   const checked=deck.cards.map(c=>cleanCard(c,{preserveId:true}));if(checked.some(x=>!x))throw new Error('The deck could not be read.');
-  await save('deck',checked);for(const row of remote.captures)await save('capture:'+row.id,row);await load();
+   await save('deck',checked);await load();
   // A first shared card can arrive while the empty Study screen is open.
   // Keep a current answer and its unsaved slider untouched on additions.
   if(current&&!cards.some(c=>c.id===current.id)){current=null;round=[];position=0;}
   if(!$('study').hidden&&!current)next();
   $('connection').textContent='Connected · '+status.name;
+   const remote=await request('captures');
+   for(const row of remote.captures)await save('capture:'+row.id,row);
+   if(remote.captures.length)await load();
  }catch(e){$('connection').textContent=e.message;}
 }
 function renderPending(){
@@ -75,8 +85,11 @@ $('capture-form').addEventListener('submit',async event=>{
 });
 function next(){
  if(current)lastId=current.id;
- if(position>=round.length){round=frequencyRound(cards.map(x=>x.id),lastId,frequencies);position=0;}
- current=cards.find(x=>x.id===round[position++]);renderCard();
+ const byId=new Map(cards.map(card=>[card.id,card]));
+ // Consume one scheduled ID per cue. A refresh may have removed a future card.
+ while(position<round.length&&!byId.has(round[position]))position++;
+ if(position>=round.length){round=frequencyRound([...byId.keys()],lastId,frequencies);position=0;}
+ current=byId.get(round[position++]);renderCard();
 }
 function appendExample(node,text){for(const part of segments(text))node.append(part.bold?el('strong',part.text):document.createTextNode(part.text));}
 // This view uses the shared cards the friend can already study, never the
@@ -111,7 +124,19 @@ function renderCard(revealed=false){
 }
 for(const mode of ['capture','study'])$(mode+'-mode-button').addEventListener('click',()=>{for(const other of ['capture','study']){$(other).hidden=other!==mode;$(other+'-mode-button').setAttribute('aria-pressed',String(other===mode));}if(mode==='study'&&!current)next();});
 $('refresh').addEventListener('click',refresh);
+let redirecting=false;
+function resumeDualJoin(){
+  if(redirecting)return true;
+  if(session?.token||new URLSearchParams(location.hash.slice(1)).has('invite')||localStorage.getItem(PENDING))return false;
+  const pending=JSON.parse(localStorage.getItem('word-pocket.en.pending.v1')||'null');
+  if(!/^[A-Za-z0-9_-]{43}$/.test(pending?.code||'')||!/^[A-Za-z0-9_-]{43}$/.test(pending?.token||''))return false;
+  // Continue in the same browser with the original pending token. No new invitation.
+  redirecting=true;
+  location.replace('./english.html?shared=1');
+  return true;
+}
 async function start(){
+  if(resumeDualJoin())return;
  await load();
  const code=new URLSearchParams(location.hash.slice(1)).get('invite');
  if(code){

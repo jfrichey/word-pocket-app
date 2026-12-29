@@ -47,15 +47,17 @@ export function englishLibrary({guest,store,api}) {
       await store.ack('preference:'+p.cardId,p.revision);
     }
   }
-  async function refresh() {
+  async function refresh(onDeck) {
     await flushPrefs();
     await acceptDeck();
+    // Show cards even if the following capture request is slow or fails.
+    if(onDeck)await onDeck();
     await reconcileCaptures();
   }
   return {
     read,
     async load() { snapshot=await store.read('deck') || snapshot;return read(); },
-    sync:()=>serial(refresh),
+    sync:onDeck=>serial(()=>refresh(onDeck)),
     async capture(raw) {
       const input=cleanCapture(raw);
       if(guest && input.image)throw new Error('好友目前可添加文字');

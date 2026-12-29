@@ -9,7 +9,12 @@ const $=id=>document.getElementById(id);
 const url=new URL(location.href),code=new URLSearchParams(url.hash.slice(1)).get('invite');
 const guest=url.searchParams.get('shared')==='1'||code!==null;
 if(guest)$('switch').href='./friend.html';
-$('switch').hidden=false;
+$('switch').hidden=guest;
+if(guest){
+  $('count').textContent='…';
+  $('sync').disabled=true;
+  $('connection').textContent='正在连接共享词袋…';
+}
 if(guest)$('disclosure').textContent='添加时，文字将发送给 OpenRouter 及其模型提供商，生成的卡片会加入共享词袋。';
 if(code!==null)history.replaceState(null,'',url.pathname+'?shared=1');
 // Same-page fragment navigation does not reload modules. Re-enter the
@@ -46,8 +51,11 @@ async function refresh(visible=false){
   if(visible){showProgress=true;status('connection','同步中…');}
   if(refreshing)return refreshing;
   refreshing=(async()=>{
-    try {await library.sync();await reload();status('connection',showProgress?'已同步':'');}
-    catch(e){status('connection',explain(e));}
+    let received=false;
+    try {
+      await library.sync(async()=>{await reload();received=true;});
+      await reload();status('connection',showProgress?'已同步':'');
+    } catch(e){status('connection',received?'卡片已更新，添加记录暂未同步。':explain(e));}
     finally{refreshing=null;showProgress=false;}
   })();
   return refreshing;
@@ -220,9 +228,20 @@ async function start(){
   state=await library.load();
   studyUI=study({$,state:()=>state,guest,library,onFeedback:feedback,onRemove:remove,onSync:()=>refresh()});
   for(const id of ['photo','share','backup'])$(id).hidden=guest;
-  lock(false);render();await refresh();
+  lock(false);render();
+  $('switch').hidden=false;
+  $('sync').disabled=false;
+  await refresh();
 }
 $('sync').onclick=()=>library?refresh(true):location.reload();
 watchDeck(()=>{if(!busy&&!refreshing)return refresh();});
-start().catch(e=>status('connection',explain(e)));
+start().catch(e=>{
+  if(guest){
+    library=null;
+    $('count').textContent='—';
+    $('sync').disabled=false;
+    $('sync').textContent='重试';
+  }
+  status('connection',explain(e));
+});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
