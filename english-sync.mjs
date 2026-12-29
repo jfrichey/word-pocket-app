@@ -31,8 +31,13 @@ export function englishLibrary({guest,store,api}) {
   }
   async function reconcileCaptures() {
     const {captures}=await api('captures');
+    // On a fresh guest profile the deck already contains the published
+    // cards. Only fetch missing originals needed by the retry queue. Keep
+    // local receipts in sync and still fetch every original for owner backups.
+    const local=guest?new Map((await store.list('capture:')).map(c=>[c.id,c])):null;
     for (const receipt of captures) {
-      const previous=await store.read(key(receipt.id));
+      const previous=guest?local.get(receipt.id):await store.read(key(receipt.id));
+      if (guest && !previous && receipt.status==='published') continue;
       if (previous?.status==='published') continue;
       const raw=previous || cleanCapture(await api('captures/'+receipt.id));
       if (raw.id!==receipt.id) throw new Error('记录编号不同');

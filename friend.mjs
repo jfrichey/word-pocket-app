@@ -1,3 +1,4 @@
+import {autoGuest,checkGuest} from './guest-refresh.mjs';
 import {guestFetch,watchDeck} from './transport.mjs';
 import {cleanCard,chooseFacet,segments,normalized} from './cards.mjs';
 import {noteWithPinyin} from './pronunciation.mjs';
@@ -17,20 +18,24 @@ async function load(){
  const all=(await storage('readonly',s=>s.getAll())).filter(x=>x.id.startsWith(namespace()+':'));
  const previous=cards;
  cards=all.find(x=>x.key==='deck')?.value||[];rows=all.filter(x=>x.key.startsWith('capture:')).map(x=>x.value);
- frequencies=new Map(all.filter(x=>x.key.startsWith('frequency:')).map(x=>[x.key.slice(10),x.value]));renderPending();$('count').textContent=cards.length;
+ frequencies=new Map(all.filter(x=>x.key.startsWith('frequency:')).map(x=>[x.key.slice(10),x.value]));renderPending();$('count').textContent=session?.reusable&&!hasDeck&&!cards.length?'…':cards.length;
  if($('library').open&&JSON.stringify(previous)!==JSON.stringify(cards))renderList();
 }
 async function request(path,{method='GET',value,token=session?.token}={}){
  if(navigator.onLine===false)throw new Error('Offline. Your saved cards and captures stay on this device.');
- const response=await guestFetch('shared/'+path,{method,headers:{...(token?{Authorization:'Bearer '+token}:{}),...(value?{'Content-Type':'application/json'}:{})},body:value?JSON.stringify(value):undefined,credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(60000)});
- const data=await response.json();if(!response.ok)throw new Error(data.error||'Couldn’t connect. Your capture is saved.');return data;
+ if(session?.reusable&&token)checkGuest(session);
+ const response=await guestFetch('shared/'+path,{method,headers:{...(token?{Authorization:'Bearer '+token}:{}),...(value?{'Content-Type':'application/json'}:{})},body:value?JSON.stringify(value):undefined,credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(method==='GET'?18000:60000)});
+ const data=await response.json();
+ if(!response.ok)throw Object.assign(new Error(data?.error||'Couldn’t connect. Your capture is saved.'),{status:response.status});
+ return data;
 }
 function switchAccess(){
   const toggle=document.getElementById('english-switch');
   if(toggle)toggle.hidden=session?.both!==true;
 }
-let refreshing;
+let refreshing,returning,hasDeck=false;
 function refresh(){
+ if(returning)return returning.refresh();
  if(!refreshing)refreshing=fetchDeck().finally(()=>{refreshing=null;});
  return refreshing;
 }
@@ -47,7 +52,8 @@ async function fetchDeck(){
  try{
    const status=await request('session'),deck=await request('deck');
   const checked=deck.cards.map(c=>cleanCard(c,{preserveId:true}));if(checked.some(x=>!x))throw new Error('The deck could not be read.');
-   await save('deck',checked);await load();
+   if(returning)checkGuest(session);
+   await save('deck',checked);hasDeck=true;await load();
   // A first shared card can arrive while the empty Study screen is open.
   // Keep a current answer and its unsaved slider untouched on additions.
   if(current&&!cards.some(c=>c.id===current.id)){current=null;round=[];position=0;}
@@ -56,7 +62,7 @@ async function fetchDeck(){
    const remote=await request('captures');
    for(const row of remote.captures)await save('capture:'+row.id,row);
    if(remote.captures.length)await load();
- }catch(e){$('connection').textContent=e.message;}
+ }catch(e){if(returning)throw e;$('connection').textContent=e.message;}
 }
 function renderPending(){
  const area=$('pending');area.replaceChildren();
@@ -69,7 +75,7 @@ async function send(row){
  try{
   await request('captures',{method:'POST',value:{id:row.id,text:row.text,context:row.context||''}});
   const result=await request('captures/'+row.id+'/make',{method:'POST'});await save('capture:'+row.id,result.capture);await load();
-  if(result.capture.status==='published'){$('capture-message').textContent='Added';await refreshing;await refresh();}
+  if(result.capture.status==='published'){$('capture-message').textContent='Added';if(returning)setTimeout(refresh,0);else{await refreshing;await refresh();}}
   else $('capture-message').textContent=result.capture.error||'Saved. Try again shortly.';
  }catch(e){$('capture-message').textContent=e.message;}
  finally{busy=false;$('add').disabled=false;}
@@ -146,9 +152,29 @@ async function start(){
   if(pending?.code!==code){pending={code,token:secret()};localStorage.setItem(PENDING,JSON.stringify(pending));}
  }
  const pending=JSON.parse(localStorage.getItem(PENDING)||'null');
- if(pending){const result=await request('session',{method:'POST',value:pending,token:null});session={token:pending.token,name:result.name};localStorage.setItem(SESSION,JSON.stringify(session));localStorage.removeItem(PENDING);localStorage.removeItem('word-pocket.en.pending.v1');}
+ if(pending){
+   const enKey='word-pocket.en.pending.v1',other=localStorage.getItem(enKey);
+   const result=await request('session',{method:'POST',value:pending,token:null});
+   if(JSON.parse(localStorage.getItem(PENDING)||'null')?.token!==pending.token ||
+      JSON.parse(localStorage.getItem(SESSION)||'null')?.token!==session?.token ||
+      localStorage.getItem(enKey)!==other)
+     throw new Error('Guest changed. Reopen Word Pocket.');
+   session={token:pending.token,name:result.name};
+   localStorage.setItem(SESSION,JSON.stringify(session));
+   localStorage.removeItem(PENDING);localStorage.removeItem(enKey);
+ }
  switchAccess();await load();
- watchDeck(()=>{if(session?.token&&!busy&&!writing&&!refreshing)return refresh();});
+ if(session?.reusable){
+  returning=autoGuest({lang:'zh',session,pause:()=>busy||writing,pull:fetchDeck,
+    status:text=>{$('connection').textContent=text;},
+    lock(){
+      if($('library').open)$('library').close();
+      for(const id of ['capture','study','english-switch'])$(id).hidden=true;
+      for(const id of ['study-mode-button','capture-mode-button','deck-open','refresh','add'])$(id).disabled=true;
+      $('count').textContent='—';
+    }
+  });
+}else watchDeck(()=>{if(session?.token&&!busy&&!writing&&!refreshing)return refresh();});
  await refresh();
 }
 start().catch(e=>{$('connection').textContent=e.message;});

@@ -78,6 +78,7 @@
 <dialog id="invite"><div class="dialog-inner">
   <div class="section-head"><h2>邀请好友</h2><button class="outline" data-close>完成</button></div>
   <form id="invite-form"><label>好友名字<input id="friend-name" maxlength="80" required placeholder="方便你辨认"></label>
+  <label class="check-line"><input type="checkbox" id="return-link" autocomplete="off"> 长期链接（任何拿到链接的人都能查看两个词袋并添加卡片，直到你撤销）</label>
   <button class="primary">生成邀请链接</button></form>
   <p class="status">你和好友共享中文和英文两个词袋。双方都能复习和输入文字制卡，新卡会同步给对方。复习频率各自保存。好友每月共可请求制卡 20 次，计入你的额度。</p>
   <p class="status" role="status" id="invite-status"></p><div id="invite-link" class="actions"></div>

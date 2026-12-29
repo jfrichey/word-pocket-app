@@ -1,4 +1,6 @@
 import {getSession,syncRequest,watchDeck} from './transport.mjs';
+import {linkJob,homeForGuest} from './guest-return.mjs';
+import {autoGuest,checkGuest} from './guest-refresh.mjs';
 import {MAX_IMAGE,cleanEnglish,usageNote} from './english-model.mjs';
 import {englishStore} from './english-storage.mjs';
 import {englishLibrary} from './english-sync.mjs';
@@ -7,7 +9,11 @@ import {request,joinOrResume,fingerprint,inviteBoth,showInvite} from './dual.mjs
 
 const $=id=>document.getElementById(id);
 const url=new URL(location.href),code=new URLSearchParams(url.hash.slice(1)).get('invite');
-const guest=url.searchParams.get('shared')==='1'||code!==null;
+// Ordinary English bookmarks work in the same guest profile. Explicit
+// invites, owner devices and pairing parameters retain their normal routes.
+let savedGuest=false;
+if(!url.search&&!url.hash)try{savedGuest=Boolean(homeForGuest(url,localStorage));}catch{}
+const guest=savedGuest||url.searchParams.get('shared')==='1'||code!==null;
 if(guest)$('switch').href='./friend.html';
 $('switch').hidden=guest;
 if(guest){
@@ -16,7 +22,7 @@ if(guest){
   $('connection').textContent='正在连接共享词袋…';
 }
 if(guest)$('disclosure').textContent='添加时，文字将发送给 OpenRouter 及其模型提供商，生成的卡片会加入共享词袋。';
-if(code!==null)history.replaceState(null,'',url.pathname+'?shared=1');
+if(code!==null||savedGuest)history.replaceState(null,'',url.pathname+'?shared=1');
 // Same-page fragment navigation does not reload modules. Re-enter the
 // invitation flow before a second link can be mistaken for the current one.
 window.addEventListener('hashchange',()=>{
@@ -24,11 +30,13 @@ window.addEventListener('hashchange',()=>{
 });
 let state={cards:[],captures:[],notes:[],frequencies:new Map()}, library,studyUI,session,editing,commenting;
 let busy=false,refreshing,showProgress=false,photo='',choosing=false;
+let returning,hasDeck=false,blocked=false;
 const status=(area,message)=>{$(area).textContent=message;};
 const explain=e=>/[\u3400-\u9fff]/.test(e.message)?e.message:'暂时无法完成，请稍后重试。';
 const pending=()=>state.captures.filter(c=>c.status!=='published');
 function render(cardsChanged=true) {
-  $('count').textContent=state.cards.length;
+  if(blocked)return;
+  $('count').textContent=returning&&!hasDeck&&!state.cards.length?'…':state.cards.length;
   $('waiting-count').textContent=pending().length;
   $('waiting').hidden=!pending().length;
   if(cardsChanged&&$('library').open)renderList();
@@ -47,7 +55,8 @@ async function reload(){
   render(previous!==state.cards && JSON.stringify(previous)!==JSON.stringify(state.cards));
 }
 async function refresh(visible=false){
-  if(!library)return;
+  if(!library||blocked)return;
+  if(returning)return returning.refresh();
   if(visible){showProgress=true;status('connection','同步中…');}
   if(refreshing)return refreshing;
   refreshing=(async()=>{
@@ -116,9 +125,9 @@ $('comment').onsubmit=e=>{
   e.preventDefault();
   submit(()=>library.note(commenting.id,$('feedback-text').value),'comment','feedback-message','feedback');
 };
-function lock(value){busy=value;$('add').disabled=value||choosing||!library;$('file').disabled=value||choosing||guest||!library;for(const b of $('queue').querySelectorAll('button')) b.disabled=value;}
+function lock(value){busy=value;$('add').disabled=blocked||value||choosing||!library;$('file').disabled=value||choosing||guest||!library;for(const b of $('queue').querySelectorAll('button')) b.disabled=blocked||value;}
 async function send(row){
-  if(busy)return;
+  if(busy||blocked)return;
   lock(true);status('result','正在制卡…');
   try {
     if(navigator.onLine===false){status('result','已保存在本机，联网后可点击“重试”制卡。');return;}
@@ -151,7 +160,7 @@ $('file').onchange=async()=>{
   finally{bitmap?.close();choosing=false;lock(false);}
 };
 $('capture-form').onsubmit=async event=>{
-  event.preventDefault();if(!library||busy||choosing)return;
+  event.preventDefault();if(!library||busy||choosing||blocked)return;
   const text=$('text').value.trim(),image=photo;
   if(!text&&!image){$('text').focus();return;}
   lock(true);
@@ -188,56 +197,121 @@ $('import').onchange=async()=>{
   }catch(e){status('library-message',explain(e));}
   finally{$('import').value='';}
 };
+let linkTask,inviteVersion=0,listVersion=0;
+const currentInvite=version=>$('invite').open&&version===inviteVersion;
+function inviteBusy(value){
+  $('invite-form').querySelector('button').disabled=value;
+  $('friend-name').disabled=value;
+  $('return-link').disabled=value;
+}
+function clearInvite(){
+  ++inviteVersion;
+  linkTask=null;
+  $('invite-link').replaceChildren();
+  status('invite-status','');
+}
+function resetInvite(){
+  clearInvite();
+  inviteBusy(false);
+  $('friend-name').value='';
+  $('return-link').checked=false;
+  $('invite-list').replaceChildren();
+}
 async function invitations(){
+  const version=++listVersion;
   const {invitations}=await syncRequest('invitations');
+  if(version!==listVersion||!$('invite').open)return;
   const list=$('invite-list');list.replaceChildren();
   for(const item of invitations.filter(x=>['invited','connected'].includes(x.status))){
     const row=el('li');
     const revoke=button('撤销邀请',async()=>{
       revoke.disabled=true;
-      try{await syncRequest('invitations/'+item.id,{method:'DELETE'});$('invite-link').replaceChildren();await invitations();status('invite-status','已撤销');}
-      catch{status('invite-status','撤销失败，请重试。');revoke.disabled=false;}
+      const active=inviteVersion;
+      try{
+        await syncRequest('invitations/'+item.id,{method:'DELETE'});
+        if(currentInvite(active)){
+          clearInvite();inviteBusy(false);status('invite-status','已撤销');
+        }
+        if($('invite').open)await invitations().catch(()=>{});
+      }catch{
+        if(currentInvite(active))status('invite-status','撤销失败，请重试。');
+        revoke.disabled=false;
+      }
     });
     row.append(el('span',item.name+(item.status==='connected'?' · 已连接':' · 等待接受')),revoke);list.append(row);
   }
 }
 $('share').onclick=async()=>{
   if(guest||!library)return;
+  resetInvite();
+  const active=inviteVersion;
   $('invite').showModal();
-  try{await invitations();}catch{status('invite-status','暂时无法获取邀请列表。');}
+  try{await invitations();}catch{if(currentInvite(active))status('invite-status','暂时无法获取邀请列表。');}
 };
+$('invite').addEventListener('close',()=>{if(!$('invite').open)resetInvite();});
+$('friend-name').addEventListener('input',clearInvite);
+$('return-link').addEventListener('change',clearInvite);
 $('invite-form').onsubmit=async e=>{
-  e.preventDefault();if(guest||!library)return;
-  const b=e.target.querySelector('button');if(b.disabled)return;
-  b.disabled=true;$('invite-link').replaceChildren();status('invite-status','正在生成…');
+  e.preventDefault();
+  if(guest||!library||!$('invite').open||$('friend-name').disabled)return;
+  const name=$('friend-name').value.trim(),repeat=$('return-link').checked;
+  if(!name){status('invite-status','请输入好友名字。');return;}
+  const active=++inviteVersion;
+  inviteBusy(true);$('invite-link').replaceChildren();status('invite-status','正在生成…');
   try{
-    const invite=await inviteBoth($('friend-name').value);
-    showInvite($('invite-link'),invite,true);status('invite-status','请好友在三天内用常用浏览器打开一次。');
-    await invitations().catch(()=>{});
-  }catch{status('invite-status','无法生成链接，请稍后重试。');}
-  finally{b.disabled=false;}
+    // Only retry the same job in this dialog with the same recipient and mode.
+    if(repeat&&linkTask?.name!==name)linkTask={name,run:linkJob(name,syncRequest,request,location.href)};
+    const invite=repeat?await linkTask.run():await inviteBoth(name);
+    if(!currentInvite(active))return;
+    linkTask=null;
+    showInvite($('invite-link'),invite,true);
+    status('invite-status',repeat?'请私发给好友，让对方收藏原消息。请勿转发。':'请好友在三天内用常用浏览器打开一次。');
+  }catch{
+    if(currentInvite(active))status('invite-status','无法生成链接，请稍后重试。');
+  }finally{
+    if(currentInvite(active))inviteBusy(false);
+    if($('invite').open)invitations().catch(()=>{});
+  }
 };
 async function start(){
   session=guest?await joinOrResume(code):getSession();
-  if(!session?.token)throw new Error(guest?'请先打开邀请链接。':'请在中文词袋中先连接这台设备。');
+  if(!session?.token)throw new Error(guest?'请从原消息重新打开邀请链接。':'请先在中文词袋中连接这台设备。好友请从原消息重新打开邀请链接。');
   const identity=guest?'friend.'+await fingerprint(session.token):'owner';
   const store=englishStore(identity);
   const api=(path,options)=>{
+    if(guest&&session.reusable)checkGuest(session);
     const current=guest?JSON.parse(localStorage.getItem('word-pocket.friend-session.v1')||'null'):getSession();
     if(current?.token!==session.token)throw new Error('连接已更换，请重新打开词袋。');
     return request('english/'+(guest?'shared/':'')+path,session.token,options);
   };
   library=englishLibrary({guest,store,api});
   state=await library.load();
+  if(guest&&session.reusable)checkGuest(session);
   studyUI=study({$,state:()=>state,guest,library,onFeedback:feedback,onRemove:remove,onSync:()=>refresh()});
   for(const id of ['photo','share','backup'])$(id).hidden=guest;
+  if(guest&&session.reusable){
+    returning=autoGuest({
+      lang:'en',session,pause:()=>busy,
+      status:text=>status('connection',text),
+      lock(){
+        blocked=true;
+        for(const d of document.querySelectorAll('dialog[open]'))d.close();
+        for(const id of ['capture-mode','study-mode','switch'])$(id).hidden=true;
+        for(const id of ['capture-tab','study-tab','deck','sync','add'])$(id).disabled=true;
+        $('count').textContent='—';
+      },
+      async pull(){
+        await library.sync(async()=>{checkGuest(session);hasDeck=true;await reload();});
+        checkGuest(session);await reload();
+      }
+    });
+  }else watchDeck(()=>{if(!busy&&!refreshing)return refresh();});
   lock(false);render();
   $('switch').hidden=false;
   $('sync').disabled=false;
   await refresh();
 }
 $('sync').onclick=()=>library?refresh(true):location.reload();
-watchDeck(()=>{if(!busy&&!refreshing)return refresh();});
 start().catch(e=>{
   if(guest){
     library=null;
