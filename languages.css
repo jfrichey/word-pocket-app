@@ -19,6 +19,7 @@
 #library .actions { gap: .4rem; }
 #study-content .answer { overflow-wrap: anywhere; }
 #study-content .cue { text-align: left; }
+#study-content .cue + .card-foot { margin-top: 1rem; font-size: 1rem; font-weight: 500; line-height: 1.5; }
 #study-content .study-card { justify-content:center; }
 #study-content .study-controls { flex-wrap:wrap; }
 #study-content .study-controls .primary { min-width: 6rem; }

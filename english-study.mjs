@@ -1,5 +1,5 @@
 import {frequencyRound} from './reviews.mjs';
-import {cue,parts} from './english-model.mjs';
+import {cue,parts,studyExample,usageNote} from './english-model.mjs';
 
 export const el=(tag,text='',cls='')=>{
   const item=document.createElement(tag);
@@ -15,11 +15,12 @@ export function highlight(parent,text) {
 }
 export function details(card) {
   const example=el('div','','answer-example'), sentence=el('p');
-  sentence.lang='en';highlight(sentence,card.example);
+  sentence.lang='en';highlight(sentence,studyExample(card));
   example.append(sentence,el('p',card.translation));
   const extra=el('div');
   extra.append(example);
-  if(card.note)extra.append(el('p',card.note,'answer-note'));
+  const note=usageNote(card.note);
+  if(note)extra.append(el('p',note,'answer-note'));
   return extra;
 }
 
@@ -47,14 +48,16 @@ export function study({$,state,guest,library,onFeedback,onRemove,onSync}) {
     $('study-count').textContent=position+' / '+round.length;
     const picked=cue(current),prompt=button('',reveal,'study-card'),line=el('span','','cue');
     line.lang=picked.lang;highlight(line,picked.text);
-    prompt.append(line);prompt.setAttribute('aria-label','查看答案 · '+picked.text.replaceAll('**',''));
+    prompt.append(line);
+    if(picked.question)prompt.append(el('span',picked.question,'card-foot'));
+    const question=picked.question?' “'+picked.target+'”怎么翻译？':'';
+    prompt.setAttribute('aria-label',picked.text.replaceAll('**','')+question+' · 查看答案');
     area.append(prompt);focus(prompt);
   }
   function reveal(){
     const card=current;
     const answer=el('div','','surface answer'),head=el('h2',card.term);
     head.lang='en';answer.append(head);
-    if(card.ipa)answer.append(el('p',card.ipa,'pron'));
     answer.append(el('p',card.meaning,'meaning'),details(card));
     const control=el('div','','study-frequency'),labels=el('div','','frequency-labels'),input=el('input');
     const initial=state().frequencies.get(card.id)??.5;

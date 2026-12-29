@@ -16,6 +16,40 @@ export function parts(sentence) {
   return sentence.split('**').map((text,i) => ({text, bold: i % 2 === 1}));
 }
 
+// Keep the original data in backups. Some older notes also include a pronunciation.
+export function usageNote(text) {
+  if (typeof text !== 'string') return '';
+  const original = text.trim();
+  const cleaned = original.replace(/(?:(\bIPA|(?:音标|发音|读音)(?:为|是)?|读作)\s*[：:]?\s*)?(\/[^/\n]{1,190}\/|\[[^\]\n]{1,190}\])/giu,
+    (match, label, span, offset) => {
+      const phonetic = /[æðŋœθ\u0250-\u02afˈˌː]/iu.test(span);
+      const prefix = offset === 0 && span.startsWith('/') && !chinese.test(span);
+      return phonetic || label || prefix ? '' : match;
+    });
+  if (cleaned === original) return original;
+  return cleaned.replace(/（\s*）|\(\s*\)/gu,'').trim()
+    .replace(/^(?:[–—·:：，,。]\s*|-\s+)/u,'').replace(/\s+([，。；])/gu,'$1')
+    .replace(/[，；]([，。；])/gu,'$1').trim();
+}
+
+// Enlarge a partial highlight only when the full phrase surrounds that
+// exact occurrence. Keep inflections and split grammar patterns as written.
+export function studyExample({term,example=''}) {
+  const spans=parts(example);
+  if (spans.length!==3 || !latin.test(spans[1].text) || !/\s/u.test(term)) return example;
+  const words=term.split(/\s+/u);
+  if (!words.every(w=>/^[a-z'’-]+$/i.test(w))) return example;
+  const possessive="(?:my|your|his|her|its|our|their|one['’]s)";
+  const pattern=words.map(w=>/^one['’]s$/i.test(w)?possessive:w).join('\\s+');
+  const sentence=spans.map(s=>s.text).join('');
+  const start=spans[0].text.length,end=start+spans[1].text.length;
+  for (const {0:match,index} of sentence.matchAll(new RegExp('\\b'+pattern+'\\b','gi'))) {
+    if (index<=start && index+match.length>=end)
+      return sentence.slice(0,index)+'**'+match+'**'+sentence.slice(index+match.length);
+  }
+  return example;
+}
+
 export function cleanEnglish(value) {
   if (!Object.hasOwn(CATEGORIES, value?.category)) throw new Error('请选择分类');
   const card = {
@@ -48,10 +82,15 @@ export function checkCard(raw) {
   return {id:raw.id, ...cleanEnglish(raw)};
 }
 export function cue(card, random = Math.random) {
-  const cues = [ ['zh-Hans',card.meaning], ['en',card.term], ['en',card.example] ];
-  if (card.ipa) cues.push(['en',card.ipa]);
-  const [lang, text] = cues[Math.floor(random()*cues.length)];
-  return {lang,text};
+  const cues = [{lang:'zh-Hans',text:card.meaning}, {lang:'en',text:card.term}];
+  const example = studyExample(card);
+  const spans = parts(example);
+  const targets = spans.filter(s=>s.bold).map(s=>s.text.trim());
+  if (spans.length % 2 === 1 && targets.length && targets.every(t=>latin.test(t))) {
+    const kind = targets.length > 1 ? '部分' : /\s/u.test(targets[0]) ? '短语' : '词';
+    cues.push({lang:'en',text:example,target:targets.join(' … '),question:'加粗的'+kind+'怎么翻译？'});
+  }
+  return cues[Math.floor(random()*cues.length)];
 }
 export function checkFrequency(value) {
   if (!Number.isFinite(value) || value < 0 || value > 1) throw new Error('频率有误');

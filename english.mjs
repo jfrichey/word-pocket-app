@@ -1,5 +1,5 @@
 import {getSession,syncRequest,watchDeck} from './transport.mjs';
-import {MAX_IMAGE,cleanEnglish} from './english-model.mjs';
+import {MAX_IMAGE,cleanEnglish,usageNote} from './english-model.mjs';
 import {englishStore} from './english-storage.mjs';
 import {englishLibrary} from './english-sync.mjs';
 import {study,details,button,el} from './english-study.mjs';
@@ -65,10 +65,10 @@ function renderList(){
   const opened=new Set([...list.querySelectorAll('details[open]')].map(item=>item.dataset.card));
   list.replaceChildren();
   for(const c of [...state.cards].reverse()){
-    if(![c.term,c.meaning,c.example,c.translation,c.note].some(v=>v.toLowerCase().includes(q)))continue;
+    if(![c.term,c.meaning,c.example,c.translation,usageNote(c.note)].some(v=>v.toLowerCase().includes(q)))continue;
     const row=el('li'),item=el('details','','item-main'),summary=el('summary',c.term);
     item.dataset.card=c.id;item.open=opened.has(c.id);
-    summary.append(el('small',[c.ipa,c.meaning].filter(Boolean).join(' · ')));
+    summary.append(el('small',c.meaning));
     item.append(summary,details(c));
     if(!guest){
       const actions=el('div','','actions');
@@ -81,7 +81,8 @@ function renderList(){
 }
 function edit(c){
   editing=c;
-  for(const input of $('edit').elements)if(input.name)input.value=c[input.name]||'';
+  const visible={...c,note:usageNote(c.note)};
+  for(const input of $('edit').elements)if(input.name)input.value=visible[input.name]||'';
   status('edit-message','');$('editor').showModal();
 }
 function feedback(c){
@@ -107,7 +108,9 @@ async function submit(action,form,message,dialog){
 }
 $('edit').onsubmit=e=>{
   e.preventDefault();
-  submit(()=>library.edit({id:editing.id,...cleanEnglish(Object.fromEntries(new FormData(e.target)))}),'edit','edit-message','editor');
+  const fields=Object.fromEntries(new FormData(e.target));
+  if(fields.note===usageNote(editing.note))fields.note=editing.note;
+  submit(()=>library.edit({id:editing.id,...cleanEnglish({...fields,ipa:editing.ipa})}),'edit','edit-message','editor');
 };
 $('comment').onsubmit=e=>{
   e.preventDefault();
