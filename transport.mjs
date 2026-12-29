@@ -30,3 +30,35 @@ export function watchDeck(update){
  document.addEventListener('visibilitychange',refresh);
  setInterval(refresh,30000);
 }
+
+// Choose a path using only the public health check. The request containing
+// a guest token, invitation, or new word is sent exactly once.
+const original='https://word-pocket.jfrichey-word-pocket.workers.dev';
+const alternate='https://word-pocket-check.pages.dev';
+let selection,selectedAt=0;
+export async function guestFetch(path,options) {
+  if(!/^(?:english\/)?shared\/[a-zA-Z0-9_/-]+$/.test(path))throw new Error('Invalid guest endpoint');
+  if(API_BASE!==original)return fetch(API_BASE+'/api/'+path,options);
+  const check=async base=>{
+    const r=await fetch(base+'/health',{credentials:'omit',cache:'no-store',redirect:'error',
+      signal:AbortSignal.timeout(7500),referrerPolicy:'no-referrer'});
+    if(r.status!==200 || !r.headers.get('Content-Type')?.includes('application/json'))throw new Error('Service unavailable');
+    const data=await r.json();
+    if(data?.status!=='ok'||data?.service!=='Word Pocket')throw new Error('Service unavailable');
+    return base;
+  };
+  if(!selection || Date.now()-selectedAt>120000){
+    selectedAt=Date.now();
+    selection=Promise.any([check(original),check(alternate)]);
+  }
+  const active=selection;
+  try{
+    const target=await active;
+    const reply=await fetch(target+'/api/'+path,{...options,credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
+    if(reply.status>=500 && active===selection)selection=undefined;
+    return reply;
+  }catch(error){
+    if(active===selection)selection=undefined;
+    throw error;
+  }
+}

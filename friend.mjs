@@ -1,4 +1,4 @@
-import {API_BASE,watchDeck} from './transport.mjs';
+import {guestFetch,watchDeck} from './transport.mjs';
 import {cleanCard,chooseFacet,segments,normalized} from './cards.mjs';
 import {noteWithPinyin} from './pronunciation.mjs';
 import {frequencyRound} from './reviews.mjs';
@@ -22,7 +22,7 @@ async function load(){
 }
 async function request(path,{method='GET',value,token=session?.token}={}){
  if(navigator.onLine===false)throw new Error('Offline. Your saved cards and captures stay on this device.');
- const response=await fetch(API_BASE+'/api/shared/'+path,{method,headers:{...(token?{Authorization:'Bearer '+token}:{}),...(value?{'Content-Type':'application/json'}:{})},body:value?JSON.stringify(value):undefined,credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(60000)});
+ const response=await guestFetch('shared/'+path,{method,headers:{...(token?{Authorization:'Bearer '+token}:{}),...(value?{'Content-Type':'application/json'}:{})},body:value?JSON.stringify(value):undefined,credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(60000)});
  const data=await response.json();if(!response.ok)throw new Error(data.error||'Couldn’t connect. Your capture is saved.');return data;
 }
 function switchAccess(){

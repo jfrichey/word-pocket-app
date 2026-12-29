@@ -1,4 +1,4 @@
-import {API_BASE, syncRequest, deviceToken} from './transport.mjs';
+import {API_BASE, syncRequest, deviceToken, guestFetch} from './transport.mjs';
 
 const FRIEND = 'word-pocket.friend-session.v1';
 const PENDING = 'word-pocket.en.pending.v1';
@@ -9,11 +9,12 @@ export async function request(path,token,{method='GET',value}={}) {
   if (!API_BASE || navigator.onLine===false) throw new Error('当前离线，请联网后重试。');
   let response;
   try {
-    response=await fetch(API_BASE+'/api/'+path,{
+    const options={
       method,credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(65_000),
       headers:{...(token?{Authorization:'Bearer '+token}:{}),...(value?{'Content-Type':'application/json'}:{})},
       body:value?JSON.stringify(value):undefined
-    });
+    };
+    response=await (/^(english\/)?shared\//.test(path)?guestFetch(path,options):fetch(API_BASE+'/api/'+path,options));
   } catch { throw new Error('暂时无法连接，请稍后重试。'); }
   let data;
   try { data=await response.json(); } catch { throw new Error(errorFor(response.status)); }
